@@ -730,17 +730,16 @@ window.MAQ_INIT = function () {
     },
     gcPdf: async d => {
       toast('A abrir a guia…');
-      const w = window.open('', '_blank');
       try {
         const r = await callSoba({ acao: 'guia_pdf', id: d.id });
-        if (r.ok) { const u = URL.createObjectURL(await r.blob()); if (w) w.location.href = u; else location.href = u; return; }
+        if (r.ok) { const u = URL.createObjectURL(await r.blob()); window.open(u, '_blank') || (location.href = u); return; }
         // o serviço de PDF do XD falhou: a app monta a guia com os dados certificados do XD (ATCUD, QR, assinatura)
         const r2 = await fetch(CFG.url + '/functions/v1/xd-doc', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + ((await S.db.auth.getSession()).data.session?.access_token || ''), apikey: CFG.anonKey }, body: JSON.stringify({ id: d.id }) });
         const j = await r2.json().catch(() => ({}));
-        if (!r2.ok || !j.ok) { if (w) w.close(); toast('Não foi possível abrir a guia: ' + (j.error || 'erro ' + r2.status)); return; }
+        if (!r2.ok || !j.ok) { toast('Não foi possível abrir a guia: ' + (j.error || 'erro ' + r2.status)); return; }
         try { await loadQR(); } catch (_) { }
-        guiaHtml(j, w); toast('PDF do XD indisponível: guia montada pela app');
-      } catch (_) { if (w) w.close(); toast('Sem ligação'); }
+        guiaHtml(j); toast('PDF do XD indisponível: guia montada pela app');
+      } catch (_) { toast('Sem ligação'); }
     },
   });
   // guia impressa pela app quando o PDF do XD falha (mesmos dados certificados: ATCUD, QR, 4 caracteres da assinatura, n.º do programa)
@@ -764,10 +763,18 @@ window.MAQ_INIT = function () {
 <div class="tot">Total s/IVA: <b>${n2(h.totalNetAmount)} €</b> · IVA: ${n2(h.totalTaxAmount)} € · Total: <b>${n2(h.total)} €</b></div>
 ${h.obs ? `<p class="mut">Obs.: ${e(h.obs)}${h.docReference ? ' · Ref.: ' + e(h.docReference) : ''}</p>` : ''}
 <div class="pe"><div><b>${e(h.signatureStampPt || '')}</b> - Processado por programa certificado n.º ${e(cert)}/AT<br><span class="mut">Bens colocados à disposição do adquirente na data e hora de carga. Impressão de contingência feita pelo Coronel CRM com os dados do documento certificado no XD.</span></div><div id="qr">${qrSvg}</div></div>
-<button class="bt" onclick="print()">Imprimir</button>
+<button class="bt" onclick="print()" ${w ? '' : 'style="display:none"'}>Imprimir</button>
 </body></html>`;
-    if (w) { w.document.open(); w.document.write(html); w.document.close(); }
-    else { const u = URL.createObjectURL(new Blob([html], { type: 'text/html' })); location.href = u; }
+    if (w) { w.document.open(); w.document.write(html); w.document.close(); return; }
+    // dentro da app (no telemóvel uma janela nova fica em branco): ecrã por cima da app com Imprimir e Fechar
+    document.getElementById('guia-ov')?.remove();
+    const ov = document.createElement('div'); ov.id = 'guia-ov';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#fff;display:flex;flex-direction:column';
+    ov.innerHTML = `<div style="display:flex;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid #ddd;background:#fafafa"><b style="flex:1;font:600 15px Arial">${e(h.documentIdentifier || 'Guia')}</b><button type="button" id="guia-pr" style="padding:10px 16px;font-size:15px;background:#111;color:#fff;border:0;border-radius:8px">Imprimir</button><button type="button" id="guia-fx" style="padding:10px 14px;font-size:15px;background:#eee;border:0;border-radius:8px">Fechar</button></div><iframe id="guia-if" style="flex:1;border:0;width:100%" title="Guia"></iframe>`;
+    document.body.appendChild(ov);
+    const fr = ov.querySelector('#guia-if'); fr.srcdoc = html;
+    ov.querySelector('#guia-fx').onclick = () => ov.remove();
+    ov.querySelector('#guia-pr').onclick = () => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (_) { window.print(); } };
   };
   const guiaPainel = () => {
     if (!S.guias) { if (!S._gL) { S._gL = 1; loadGuias().then(() => { if (S.view === 'rota') render(); }).catch(() => {}); } return ''; }
