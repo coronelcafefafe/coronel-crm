@@ -734,11 +734,7 @@ window.MAQ_INIT = function () {
         const r = await callSoba({ acao: 'guia_pdf', id: d.id });
         if (r.ok) { const u = URL.createObjectURL(await r.blob()); window.open(u, '_blank') || (location.href = u); return; }
         // o serviço de PDF do XD falhou: a app monta a guia com os dados certificados do XD (ATCUD, QR, assinatura)
-        const r2 = await fetch(CFG.url + '/functions/v1/xd-doc', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + ((await S.db.auth.getSession()).data.session?.access_token || ''), apikey: CFG.anonKey }, body: JSON.stringify({ id: d.id }) });
-        const j = await r2.json().catch(() => ({}));
-        if (!r2.ok || !j.ok) { toast('Não foi possível abrir a guia: ' + (j.error || 'erro ' + r2.status)); return; }
-        try { await loadQR(); } catch (_) { }
-        guiaHtml(j); toast('PDF do XD indisponível: guia montada pela app');
+        await window.docXdVer({ id: d.id });
       } catch (_) { toast('Sem ligação'); }
     },
   });
@@ -750,19 +746,20 @@ window.MAQ_INIT = function () {
     const lugar = s => e(String(s || '').split(';').filter(Boolean).filter(x => x !== 'PT').join(', '));
     const n2 = v => (+v || 0).toLocaleString('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const qtd = v => (+v || 0).toLocaleString('pt-PT', { maximumFractionDigits: 3 });
+    const gt = /^GT|^GR/.test(String(h.documentKeyId || h.documentIdentifier || '')) || !!h.loadPlaceDescription;
     const cert = (String(h.qrCode || '').match(/\*R:(\d+)/) || [])[1] || '';
     let qrSvg = ''; try { const q = qrcode(0, 'M'); q.addData(String(h.qrCode || '')); q.make(); qrSvg = q.createSvgTag({ cellSize: 4, margin: 4, scalable: true }); } catch (_) { qrSvg = ''; }
     const linhas = L.map(l => `<tr><td>${e(l.itemKeyId)}</td><td>${e(l.itemDescription)}</td><td class="n">${qtd(l.quantity)}</td><td class="n">${n2(l.netPrice)}</td><td class="n">${e(l.taxValue ?? '')}%</td><td class="n">${n2(l.totalNetAmount)}</td></tr>`).join('');
     const html = `<!doctype html><html lang="pt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(h.documentIdentifier)}</title>
 <style>body{font:12px/1.35 Arial,Helvetica,sans-serif;color:#111;margin:18px;background:#fff}h1{font-size:18px;margin:0}table{width:100%;border-collapse:collapse;margin-top:10px}th,td{border-bottom:1px solid #ccc;padding:4px 5px;text-align:left;vertical-align:top}th{background:#f2f2f2;font-size:11px}.n{text-align:right;white-space:nowrap}.cab{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}.box{border:1px solid #999;padding:8px 10px;margin-top:10px}.mut{color:#555;font-size:11px}.tot{margin-top:8px;text-align:right}.pe{margin-top:14px;display:flex;justify-content:space-between;align-items:flex-end;gap:16px}#qr{width:150px;height:150px;flex:none}#qr svg{width:150px;height:150px}.bt{display:block;margin:18px auto 0;padding:12px 22px;font-size:16px;background:#111;color:#fff;border:0;border-radius:8px}@media print{.bt{display:none}body{margin:8mm}}</style></head><body>
 <div class="cab"><div><b>LPAM Unipessoal Lda</b> · Coronel Café<br>Urb. Capitão Salgueiro Maia, 69/70, 4820-260 Fafe<br>NIF ${e(h.clientVat || '513386815')}</div>
-<div style="text-align:right"><h1>${e(h.documentTypeName || 'Guia de Transporte')}</h1><b style="font-size:15px">${e(h.documentIdentifier)}</b><br>ATCUD: <b>${e(h.atcud)}</b><br>Data: ${dt(h.creationDate || h.osDate)}<br><span class="mut">Original</span></div></div>
-<div class="box"><b>Destinatário:</b> ${e(h.entityDescription || 'Consumidor Final')} · NIF ${e(h.entityVat || '999999990')}${h.entityAddress ? '<br>' + e([h.entityAddress, h.entityPostalCode, h.entityCity].filter(Boolean).join(', ')) : ''}</div>
-<div class="box"><b>Carga:</b> ${lugar(h.loadPlaceDescription)} · ${dt(h.loadPlaceDate)}<br><b>Descarga:</b> ${h.unloadPlaceDescription ? lugar(h.unloadPlaceDescription) : 'Diversos locais (abastecimento de máquinas de vending)'}${h.unloadPlaceDate ? ' · até ' + dt(h.unloadPlaceDate) : ''}${h.vehicleLicensePlate ? '<br><b>Viatura:</b> ' + e(h.vehicleLicensePlate) : ''}</div>
+<div style="text-align:right"><h1>${e(h.documentTypeName || 'Documento')}</h1><b style="font-size:15px">${e(h.documentIdentifier)}</b><br>ATCUD: <b>${e(h.atcud)}</b><br>Data: ${dt(h.creationDate || h.osDate)}<br><span class="mut">Original</span></div></div>
+<div class="box"><b>${gt ? 'Destinatário' : 'Cliente'}:</b> ${e(h.entityDescription || 'Consumidor Final')} · NIF ${e(h.entityVat || '999999990')}${h.entityAddress ? '<br>' + e([h.entityAddress, h.entityPostalCode, h.entityCity].filter(Boolean).join(', ')) : ''}</div>
+${gt ? `<div class="box"><b>Carga:</b> ${lugar(h.loadPlaceDescription)} · ${dt(h.loadPlaceDate)}<br><b>Descarga:</b> ${h.unloadPlaceDescription ? lugar(h.unloadPlaceDescription) : 'Diversos locais (abastecimento de máquinas de vending)'}${h.unloadPlaceDate ? ' · até ' + dt(h.unloadPlaceDate) : ''}${h.vehicleLicensePlate ? '<br><b>Viatura:</b> ' + e(h.vehicleLicensePlate) : ''}</div>` : `<div class="box">${h.paymentModeName ? '<b>Pagamento:</b> ' + e(h.paymentModeName) : ''}${h.dueDate ? ' · <b>Vencimento:</b> ' + e(String(h.dueDate).slice(0, 10).split('-').reverse().join('/')) : ''}${h.docReference ? ' · <b>Ref.:</b> ' + e(h.docReference) : ''}</div>`}
 <table><thead><tr><th>Artigo</th><th>Descrição</th><th class="n">Qtd.</th><th class="n">Preço s/IVA</th><th class="n">IVA</th><th class="n">Total s/IVA</th></tr></thead><tbody>${linhas}</tbody></table>
 <div class="tot">Total s/IVA: <b>${n2(h.totalNetAmount)} €</b> · IVA: ${n2(h.totalTaxAmount)} € · Total: <b>${n2(h.total)} €</b></div>
 ${h.obs ? `<p class="mut">Obs.: ${e(h.obs)}${h.docReference ? ' · Ref.: ' + e(h.docReference) : ''}</p>` : ''}
-<div class="pe"><div><b>${e(h.signatureStampPt || '')}</b> - Processado por programa certificado n.º ${e(cert)}/AT<br><span class="mut">Bens colocados à disposição do adquirente na data e hora de carga. Impressão de contingência feita pelo Coronel CRM com os dados do documento certificado no XD.</span></div><div id="qr">${qrSvg}</div></div>
+<div class="pe"><div><b>${e(h.signatureStampPt || '')}</b> - Processado por programa certificado n.º ${e(cert)}/AT<br><span class="mut">${gt ? 'Bens colocados à disposição do adquirente na data e hora de carga. ' : ''}Impressão de contingência feita pelo Coronel CRM com os dados do documento certificado no XD.</span></div><div id="qr">${qrSvg}</div></div>
 <button class="bt" onclick="print()" ${w ? '' : 'style="display:none"'}>Imprimir</button>
 </body></html>`;
     if (w) { w.document.open(); w.document.write(html); w.document.close(); return; }
@@ -775,6 +772,16 @@ ${h.obs ? `<p class="mut">Obs.: ${e(h.obs)}${h.docReference ? ' · Ref.: ' + e(h
     const fr = ov.querySelector('#guia-if'); fr.srcdoc = html;
     ov.querySelector('#guia-fx').onclick = () => ov.remove();
     ov.querySelector('#guia-pr').onclick = () => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (_) { window.print(); } };
+  };
+  // ponto único para qualquer documento do XD quando o PDF falha: { id } guia · { loja } · { encomenda } · { doc }
+  window.docXdVer = async body => {
+    try {
+      const r = await fetch(CFG.url + '/functions/v1/xd-doc', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + ((await S.db.auth.getSession()).data.session?.access_token || ''), apikey: CFG.anonKey }, body: JSON.stringify(body) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) { toast('Não foi possível abrir o documento: ' + (j.error || 'erro ' + r.status)); return false; }
+      try { await loadQR(); } catch (_) { }
+      guiaHtml(j); toast('PDF do XD indisponível: documento montado pela app'); return true;
+    } catch (_) { toast('Sem ligação'); return false; }
   };
   const guiaPainel = () => {
     if (!S.guias) { if (!S._gL) { S._gL = 1; loadGuias().then(() => { if (S.view === 'rota') render(); }).catch(() => {}); } return ''; }

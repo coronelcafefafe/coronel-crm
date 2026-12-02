@@ -53,14 +53,14 @@ window.LOJA_INIT = () => {
   async function abrirPdf(id, w) {
     try {
       const r = await callSobaL({ acao: 'loja_pdf', id });
-      if (!r.ok) { if (w) w.close(); toast('Não foi possível abrir o PDF'); return; }
+      if (!r.ok) { if (w) w.close(); if (window.docXdVer) await window.docXdVer({ loja: id }); else toast('Não foi possível abrir o PDF'); return; }
       const u = URL.createObjectURL(await r.blob());
       if (w) w.location.href = u; else (window.open(u, '_blank') || (location.href = u));
     } catch (_) { if (w) w.close(); toast('Sem ligação'); }
   }
   Object.assign(ACT, {
     lojaRec: () => { L.t = 0; carregar(); },
-    lojaPdf: d => abrirPdf(d.id, window.open('', '_blank')),
+    lojaPdf: d => abrirPdf(d.id, null),
     lojaFat: async (d, b) => {
       const e = (L.enc || []).find(x => x.id === d.id); if (!e || !canAct()) return;
       const nif = String(document.querySelector(`[data-lojanif="${d.id}"]`)?.value || '').replace(/\D/g, '');
