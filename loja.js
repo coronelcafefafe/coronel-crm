@@ -69,6 +69,12 @@ window.LOJA_INIT = () => {
       const w = window.open('', '_blank');
       b.disabled = true; b.textContent = 'A faturar…';
       try {
+        if (nif) { // com NIF o XD exige o cliente na ficha: cria-o primeiro se ainda não existir
+          const rc = await fetch(CFG.url + '/functions/v1/xd-cliente', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + ((await S.db.auth.getSession()).data.session?.access_token || ''), apikey: CFG.anonKey }, body: JSON.stringify({ loja: e.id, nif }) });
+          const jc = await rc.json().catch(() => ({}));
+          if (!rc.ok || !jc.ok) { if (w) w.close(); toast('Não foi possível criar o cliente no XD: ' + (jc.error || 'erro ' + rc.status)); b.disabled = false; delete b.dataset.armed; b.textContent = 'Tentar outra vez'; return; }
+          if (jc.criado) toast(`Cliente ${jc.codigo_xd} criado no XD`);
+        }
         const r = await callSobaL({ acao: 'loja_faturar', id: e.id, nif: nif || null });
         const j = await r.json().catch(() => ({}));
         if (!r.ok || !j.ok) { if (w) w.close(); toast('Não foi faturada: ' + (j.error || 'erro ' + r.status)); b.disabled = false; delete b.dataset.armed; b.textContent = 'Tentar outra vez'; return; }
