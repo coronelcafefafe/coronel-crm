@@ -89,11 +89,13 @@ window.MAQ_INIT = function () {
   const custoUn = a => { const c = custoArt(a); return c == null ? null : c / unCx(a); };
   const MAQ_MODOS = ['abastecimento', 'retirada'];
   const movsM = id => D('stock_mov').filter(x => x.maquina === id);
-  const desde = per => { const t = TODAY(); return per === 'dia' ? t : per === 'mes' ? t.slice(0, 8) + '01' : per === '3m' ? addMonths(t, -3) : per === 'ano' ? t.slice(0, 4) + '-01-01' : '0000'; };
+  const desde = per => { const t = TODAY(); return per === 'dia' ? t : per === 'mes' ? t.slice(0, 8) + '01' : per === 'mesant' ? addMonths(t.slice(0, 8) + '01', -1) : per === '3m' ? addMonths(t, -3) : per === 'ano' ? t.slice(0, 4) + '-01-01' : '0000'; };
+  /* fim do período (exclusivo): só o mês passado tem fim; os outros vão até hoje */
+  const ate = per => per === 'mesant' ? TODAY().slice(0, 8) + '01' : '9999';
   const PER = [['mes', 'Este mês'], ['3m', '3 meses'], ['ano', 'Este ano'], ['tudo', 'Sempre']];
   function rent(id, per) {
-    const d0 = desde(per);
-    const mv = movsM(id).filter(x => (x.data || '') >= d0);
+    const d0 = desde(per), d1 = ate(per), noP = v => (v || '') >= d0 && (v || '') < d1;
+    const mv = movsM(id).filter(x => noP(x.data));
     let prod = 0, pecas = 0, semCusto = 0, vendaEsp = 0;
     mv.forEach(x => {
       const a = art(x.artigo), c = x.custo != null ? +x.custo : custoArt(a), q = +x.qt || 0;
@@ -103,10 +105,10 @@ window.MAQ_INIT = function () {
       else if (x.tipo === 'retirada') { prod -= v; if (a && a.precoMaquina) vendaEsp -= q * +a.precoMaquina; }
       else if (x.tipo === 'peca') pecas += v;
     });
-    const fat = D('maq_fat').filter(f => f.maquina === id && (f.data || '') >= d0).reduce((s, f) => s + (+f.valor || 0), 0);
-    const minutos = D('maq_assist').filter(a => a.maquina === id && (a.data || '') >= d0).reduce((s, a) => s + (+a.minutos || 0), 0);
+    const fat = D('maq_fat').filter(f => f.maquina === id && noP(f.data)).reduce((s, f) => s + (+f.valor || 0), 0);
+    const minutos = D('maq_assist').filter(a => a.maquina === id && noP(a.data)).reduce((s, a) => s + (+a.minutos || 0), 0);
     /* troco: moedas que saíram da empresa para o moedeiro; volta no cofre, por isso desconta-se à faturação */
-    const troco = D('maq_troco').filter(t => t.maquina === id && (t.data || '') >= d0).reduce((s, t) => s + (t.tipo === 'retirar' ? -1 : 1) * (+t.valor || 0), 0);
+    const troco = D('maq_troco').filter(t => t.maquina === id && noP(t.data)).reduce((s, t) => s + (t.tipo === 'retirar' ? -1 : 1) * (+t.valor || 0), 0);
     const vendas = fat - troco;
     return { fat, troco, vendas, prod, pecas, res: vendas - prod - pecas, semCusto, vendaEsp, minutos };
   }
@@ -245,7 +247,7 @@ window.MAQ_INIT = function () {
         if (k !== 'dia') melhor[k] = best;
         return `<div><span>${t}</span><b>${eur(z.fat)}</b><small class="note" style="${ln}">${z.troco ? `troco −${eur(z.troco)} · ` : ''}sem IVA ${eur(liq)}</small>${k !== 'dia' ? `<small class="note" style="${ln}">Rentabilidade <b style="color:${res < 0 ? 'var(--bad)' : 'inherit'}">${eur(res)}</b>${mg != null ? ` · margem ${mg}%` : ''}</small>` : ''}</div>`;
       };
-      return `<div class="panel" style="margin:0 0 12px"><div class="ph"><h2>Faturado nas máquinas</h2></div><div class="pb"><div class="mini">${bloco('dia', 'Hoje')}${bloco('mes', 'Este mês')}${bloco('ano', 'Este ano')}${(() => { const lin = (k, t) => { const b = melhor[k]; if (!b) return `<small class="note" style="display:block;margin-top:6px">${t}: —</small>`; return `<button class="lnk" style="display:block;padding:0;margin-top:6px;text-align:left" data-act="maqOpen" data-id="${b.m.id}"><small class="note" style="display:block">${t}</small><b style="font-size:18px">#${esc(b.m.numero)} · ${eur(b.rs)}</b>${b.mg != null ? ` <small class="note">${b.mg}%</small>` : ''}</button>`; }; return `<div><span>★ Melhor máquina</span>${lin('mes', 'Este mês')}${lin('ano', 'Este ano')}</div>`; })()}</div>
+      return `<div class="panel" style="margin:0 0 12px"><div class="ph"><h2>Faturado nas máquinas</h2></div><div class="pb"><div class="mini" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">${bloco('dia', 'Hoje')}${bloco('mes', 'Este mês')}${bloco('mesant', 'Mês passado')}${bloco('ano', 'Este ano')}${(() => { const lin = (k, t) => { const b = melhor[k]; if (!b) return `<small class="note" style="display:block;margin-top:6px">${t}: —</small>`; return `<button class="lnk" style="display:block;padding:0;margin-top:6px;text-align:left" data-act="maqOpen" data-id="${b.m.id}"><small class="note" style="display:block">${t}</small><b style="font-size:18px">#${esc(b.m.numero)} · ${eur(b.rs)}</b>${b.mg != null ? ` <small class="note">${b.mg}%</small>` : ''}</button>`; }; return `<div><span>★ Melhor máquina</span>${lin('mes', 'Este mês')}${lin('mesant', 'Mês passado')}${lin('ano', 'Este ano')}</div>`; })()}</div>
         <p class="note" style="margin:8px 0 0">Total do cofre de todas as máquinas, com IVA. Rentabilidade = faturado sem IVA (23%), descontado o troco e o custo dos produtos e peças. A melhor máquina é a de maior rentabilidade no período; toque para a abrir.</p></div></div>`;
     }
   };
