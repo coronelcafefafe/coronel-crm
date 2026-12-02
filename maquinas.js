@@ -730,9 +730,45 @@ window.MAQ_INIT = function () {
     },
     gcPdf: async d => {
       toast('A abrir a guia…');
-      try { const r = await callSoba({ acao: 'guia_pdf', id: d.id }); if (!r.ok) { toast('Não foi possível abrir o PDF'); return; } const u = URL.createObjectURL(await r.blob()); window.open(u, '_blank') || (location.href = u); } catch (_) { toast('Sem ligação'); }
+      const w = window.open('', '_blank');
+      try {
+        const r = await callSoba({ acao: 'guia_pdf', id: d.id });
+        if (r.ok) { const u = URL.createObjectURL(await r.blob()); if (w) w.location.href = u; else location.href = u; return; }
+        // o serviço de PDF do XD falhou: a app monta a guia com os dados certificados do XD (ATCUD, QR, assinatura)
+        const r2 = await fetch(CFG.url + '/functions/v1/xd-doc', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + ((await S.db.auth.getSession()).data.session?.access_token || ''), apikey: CFG.anonKey }, body: JSON.stringify({ id: d.id }) });
+        const j = await r2.json().catch(() => ({}));
+        if (!r2.ok || !j.ok) { if (w) w.close(); toast('Não foi possível abrir a guia: ' + (j.error || 'erro ' + r2.status)); return; }
+        try { await loadQR(); } catch (_) { }
+        guiaHtml(j, w); toast('PDF do XD indisponível: guia montada pela app');
+      } catch (_) { if (w) w.close(); toast('Sem ligação'); }
     },
   });
+  // guia impressa pela app quando o PDF do XD falha (mesmos dados certificados: ATCUD, QR, 4 caracteres da assinatura, n.º do programa)
+  const guiaHtml = (j, w) => {
+    const h = j.header || {}, L = j.linhas || [];
+    const e = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const dt = s => { if (!s) return ''; const x = new Date(s); return isNaN(x) ? e(s) : x.toLocaleString('pt-PT', { timeZone: 'Europe/Lisbon', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };
+    const lugar = s => e(String(s || '').split(';').filter(Boolean).filter(x => x !== 'PT').join(', '));
+    const n2 = v => (+v || 0).toLocaleString('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const qtd = v => (+v || 0).toLocaleString('pt-PT', { maximumFractionDigits: 3 });
+    const cert = (String(h.qrCode || '').match(/\*R:(\d+)/) || [])[1] || '';
+    let qrSvg = ''; try { const q = qrcode(0, 'M'); q.addData(String(h.qrCode || '')); q.make(); qrSvg = q.createSvgTag({ cellSize: 4, margin: 4, scalable: true }); } catch (_) { qrSvg = ''; }
+    const linhas = L.map(l => `<tr><td>${e(l.itemKeyId)}</td><td>${e(l.itemDescription)}</td><td class="n">${qtd(l.quantity)}</td><td class="n">${n2(l.netPrice)}</td><td class="n">${e(l.taxValue ?? '')}%</td><td class="n">${n2(l.totalNetAmount)}</td></tr>`).join('');
+    const html = `<!doctype html><html lang="pt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(h.documentIdentifier)}</title>
+<style>body{font:12px/1.35 Arial,Helvetica,sans-serif;color:#111;margin:18px;background:#fff}h1{font-size:18px;margin:0}table{width:100%;border-collapse:collapse;margin-top:10px}th,td{border-bottom:1px solid #ccc;padding:4px 5px;text-align:left;vertical-align:top}th{background:#f2f2f2;font-size:11px}.n{text-align:right;white-space:nowrap}.cab{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}.box{border:1px solid #999;padding:8px 10px;margin-top:10px}.mut{color:#555;font-size:11px}.tot{margin-top:8px;text-align:right}.pe{margin-top:14px;display:flex;justify-content:space-between;align-items:flex-end;gap:16px}#qr{width:150px;height:150px;flex:none}#qr svg{width:150px;height:150px}.bt{display:block;margin:18px auto 0;padding:12px 22px;font-size:16px;background:#111;color:#fff;border:0;border-radius:8px}@media print{.bt{display:none}body{margin:8mm}}</style></head><body>
+<div class="cab"><div><b>LPAM Unipessoal Lda</b> · Coronel Café<br>Urb. Capitão Salgueiro Maia, 69/70, 4820-260 Fafe<br>NIF ${e(h.clientVat || '513386815')}</div>
+<div style="text-align:right"><h1>${e(h.documentTypeName || 'Guia de Transporte')}</h1><b style="font-size:15px">${e(h.documentIdentifier)}</b><br>ATCUD: <b>${e(h.atcud)}</b><br>Data: ${dt(h.creationDate || h.osDate)}<br><span class="mut">Original</span></div></div>
+<div class="box"><b>Destinatário:</b> ${e(h.entityDescription || 'Consumidor Final')} · NIF ${e(h.entityVat || '999999990')}${h.entityAddress ? '<br>' + e([h.entityAddress, h.entityPostalCode, h.entityCity].filter(Boolean).join(', ')) : ''}</div>
+<div class="box"><b>Carga:</b> ${lugar(h.loadPlaceDescription)} · ${dt(h.loadPlaceDate)}<br><b>Descarga:</b> ${h.unloadPlaceDescription ? lugar(h.unloadPlaceDescription) : 'Diversos locais (abastecimento de máquinas de vending)'}${h.unloadPlaceDate ? ' · até ' + dt(h.unloadPlaceDate) : ''}${h.vehicleLicensePlate ? '<br><b>Viatura:</b> ' + e(h.vehicleLicensePlate) : ''}</div>
+<table><thead><tr><th>Artigo</th><th>Descrição</th><th class="n">Qtd.</th><th class="n">Preço s/IVA</th><th class="n">IVA</th><th class="n">Total s/IVA</th></tr></thead><tbody>${linhas}</tbody></table>
+<div class="tot">Total s/IVA: <b>${n2(h.totalNetAmount)} €</b> · IVA: ${n2(h.totalTaxAmount)} € · Total: <b>${n2(h.total)} €</b></div>
+${h.obs ? `<p class="mut">Obs.: ${e(h.obs)}${h.docReference ? ' · Ref.: ' + e(h.docReference) : ''}</p>` : ''}
+<div class="pe"><div><b>${e(h.signatureStampPt || '')}</b> - Processado por programa certificado n.º ${e(cert)}/AT<br><span class="mut">Bens colocados à disposição do adquirente na data e hora de carga. Impressão de contingência feita pelo Coronel CRM com os dados do documento certificado no XD.</span></div><div id="qr">${qrSvg}</div></div>
+<button class="bt" onclick="print()">Imprimir</button>
+</body></html>`;
+    if (w) { w.document.open(); w.document.write(html); w.document.close(); }
+    else { const u = URL.createObjectURL(new Blob([html], { type: 'text/html' })); location.href = u; }
+  };
   const guiaPainel = () => {
     if (!S.guias) { if (!S._gL) { S._gL = 1; loadGuias().then(() => { if (S.view === 'rota') render(); }).catch(() => {}); } return ''; }
     const G = guiasHoje().sort((a, b) => (a.tipo === 'GTG' ? 0 : 1) - (b.tipo === 'GTG' ? 0 : 1)), temG = G.some(g => g.tipo === 'GTG');
@@ -899,7 +935,7 @@ window.MAQ_INIT = function () {
 
   /* ---------- etiquetas QR ---------- */
   const QR_URL = n => `${location.origin}${location.pathname.replace(/index\.html$/, '')}?maq=${encodeURIComponent(n)}`;
-  function loadQR() { return window.qrcode ? Promise.resolve() : new Promise((ok, ko) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js'; s.onload = ok; s.onerror = ko; document.head.appendChild(s); }); }
+  function loadQR() { return window.qrcode ? Promise.resolve() : new Promise((ok, ko) => { const s = document.createElement('script'); s.src = 'qrcode-gen.js'; s.onload = ok; s.onerror = ko; document.head.appendChild(s); }); }
   VIEWS.maqqr = () => `<div class="pg"><div class="panel"><div class="ph"><h2>Etiquetas QR das máquinas</h2></div><div class="pb">
     <p class="note" style="margin-top:0">Cada etiqueta abre a ficha da máquina com esse número. Pode imprimir números que ainda não estão registados: ao ler o QR pela primeira vez, o CRM pergunta se quer registar a máquina.</p>
     <div class="fg"><div class="fld"><label for="qr-de">Do número</label><input id="qr-de" type="number" class="inp" value="1"></div><div class="fld"><label for="qr-ate">Até ao número</label><input id="qr-ate" type="number" class="inp" value="60"></div>
