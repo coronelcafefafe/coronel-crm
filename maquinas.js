@@ -715,7 +715,8 @@ window.MAQ_INIT = function () {
   }
   const callSoba = async body => { const r = await fetch(CFG.url + '/functions/v1/xd-soba', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + ((await S.db.auth.getSession()).data.session?.access_token || ''), apikey: CFG.anonKey }, body: JSON.stringify(body) }); return r; };
   Object.assign(ACT, {
-    gcAbrir: () => { const sg = sugereCarga(); S.gc = { L: sg.L, n: sg.n, chave: 'gt-' + TODAY() + '-' + Math.random().toString(36).slice(2, 10) }; cartOpen('carga'); sg.un.forEach((q, id) => { S.maqCart.items[id] = Math.round(q * 100) / 100; }); cartRedraw(); },
+    /* 03/12: a guia global abre vazia (pedido do André); a sugestão pelo último abastecimento (sugereCarga) deixou de ser usada */
+    gcAbrir: () => { S.gc = { L: [], n: 0, chave: 'gt-' + TODAY() + '-' + Math.random().toString(36).slice(2, 10) }; cartOpen('carga'); S.maqCart.items = {}; cartRedraw(); },
     gcDel: d => { gcSync(); S.gc.L.splice(+d.i, 1); $('#gc-l').innerHTML = gcLinhasH(); },
     gcAdd: () => { gcSync(); const id = $('#gc-add')?.value; const a = id && S.data.artigos.get(id); if (!a) return; const l = S.gc.L.find(x => x.artigo === id); if (l) l.qt = (+l.qt || 0) + 1; else S.gc.L.push({ artigo: id, ref: a.ref, nome: a.nomeMaq || a.nome, qt: 1, iva: String(a.iva ?? '23') }); $('#gc-l').innerHTML = gcLinhasH(); $('#gc-add').value = ''; },
     gcEmitir: async () => {
