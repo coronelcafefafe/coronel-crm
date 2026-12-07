@@ -643,7 +643,7 @@ function renderShell(){
  $('#nv').innerHTML=navList().map(n=>n[0]==='sep'?'<div class="sep"></div>':`<button class="${navKey===n[0]?'on':''}" data-act="go" data-v="${n[0]}">${ic(n[2],19)}<span>${n[1]}</span>${cn[n[0]]?`<span class="cnt">${cn[n[0]]}</span>`:''}</button>`).join('');
  const tabKey=TABS.some(t=>t[0]===navKey)?navKey:'mais';
  $('#tabbar').innerHTML=TABS.map(t=>`<button class="${tabKey===t[0]?'on':''}" data-act="go" data-v="${t[0]}">${ic(t[2],22)}<span>${t[1]}</span></button>`).join('');
- const showBack=S.view==='ficha'||(S.view!=='inicio'&&innerWidth<960);
+ const showBack=S.view==='ficha'||S.view==='maquina'||(S.view!=='inicio'&&innerWidth<960);
  $('#back').hidden=!showBack;$('#back').innerHTML=ic('back',22);
  $('#ttl').textContent=S.view==='ficha'?(ent(S.params.id)?.nome||'Cliente'):TITLES[S.view]||'';
  $('#eyb').textContent=S.view==='ficha'?(ESTADOS[ent(S.params.id)?.estado]||'Cliente'):'Coronel Café';
@@ -1295,7 +1295,7 @@ async function chatSend(text){
 
 /* ================= ações ================= */
 const ACT={
- go:d=>go(d.v),back:()=>back(),more:d=>{S.lim[d.v]=(S.lim[d.v]||60)+100;render()},
+ go:d=>go(d.v),back:()=>(S.view==='maquina'&&innerWidth>=960)?go('maquinas'):back(),more:d=>{S.lim[d.v]=(S.lim[d.v]||60)+100;render()},
  chip:d=>{S.f[d.v]=d.c;S.lim[d.v]=60;render()},
  xdDoc:d=>xdDocSheet(d.id),xdMais:d=>{S.lim['xdd'+d.id]=(S.lim['xdd'+d.id]||20)+50;render()},
  pagf:d=>{S.f.pagamentos=d.c;go('pagamentos')},
