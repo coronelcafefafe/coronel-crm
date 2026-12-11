@@ -362,7 +362,7 @@ window.MAQ_INIT = function () {
     const C = D('maq_cofre').filter(x => x.maquina === id).sort((a, b) => String(a.data).localeCompare(String(b.data)));
     const F = D('maq_fat').filter(f => f.maquina === id).map(f => String(f.data).slice(0, 10)).sort();
     const usadas = new Set(); const out = [];
-    C.forEach((c, i) => { const d0 = diaL(c.data), d1 = C[i + 1] ? diaL(C[i + 1].data) : '9999'; const k = F.findIndex((f, j) => !usadas.has(j) && f >= d0 && f <= d1); if (k >= 0) usadas.add(k); else if (d0 >= '2026-11-01') out.push(c); });
+    C.forEach((c, i) => { if (C[i + 1] && new Date(C[i + 1].data) - new Date(c.data) < 2 * 3600e3) return; /* registado duas vezes seguidas: conta como um */ const d0 = diaL(c.data), d1 = C[i + 1] ? diaL(C[i + 1].data) : '9999'; const k = F.findIndex((f, j) => !usadas.has(j) && f >= d0 && f <= d1); if (k >= 0) usadas.add(k); else if (d0 >= '2026-11-01') out.push(c); });
     return out;
   };
   window.cofresPorContar = () => D('maquinas').flatMap(m => porContar(m.id).map(c => ({ m, c }))).sort((a, b) => String(a.c.data).localeCompare(String(b.c.data)));
