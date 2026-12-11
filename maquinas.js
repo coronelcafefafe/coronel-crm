@@ -230,9 +230,14 @@ window.MAQ_INIT = function () {
       ${S.verValores ? `<button class="btn" data-act="go" data-v="maqqr">${ic('qr', 18)}<span>Etiquetas QR</span></button>` : ''}</div>
       <div class="chips">${chips.map(x => `<button class="chipb ${x === c ? 'on' : ''}" data-act="chip" data-v="maquinas" data-c="${esc(x)}">${esc(x)}</button>`).join('')}</div>
       ${S.verValores ? `<div class="chips">${PER.map(([k, t]) => `<button class="chipb ${k === per ? 'on' : ''}" data-act="maqPer" data-c="${k}">${t}</button>`).join('')}</div>` : ''}</div>`;
-    const resumo = S.verValores ? maqResumoH() : '';
+    const resumo = S.verValores ? maqResumoH() + cofresH() : '';
     return `<div class="pg">${roBanner()}${resumo}${top}${MAQ_SUM(L, tot)}${listBlock('maquinas', L, MAQ_ROW(R), '<b>Sem máquinas</b>Registe as máquinas com o número que têm (ou vão ter) na etiqueta QR.')}</div>`;
   });
+  /* 11/12: cofres levantados por contar, para contar sempre na máquina certa */
+  const cofresH = () => {
+    const L = window.cofresPorContar(); if (!L.length) return '';
+    return `<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>Cofres por contar</h2><span class="note">${L.length}</span></div><div class="pb" style="padding-top:4px">${L.map(({ m, c }) => `<div class="row" role="button" tabindex="0" data-act="maqFat" data-id="${m.id}"><span class="rt"><span class="r1">#${esc(m.numero)} · ${esc(m.entidade ? entName(m.entidade) : 'Armazém')}</span><span class="r2">levantado ${fDiaHora(c.data)}</span></span><span class="rr"><span class="btn" style="pointer-events:none">Contar</span></span></div>`).join('')}<p class="note" style="margin:8px 0 0">Conte a partir daqui: a app só mostra máquinas com o cofre levantado e ainda por contar.</p></div></div>`;
+  };
   /* resumo de todas as máquinas: hoje, mês e ano (só para quem vê valores); também no Início do computador */
   window.maqResumoH = () => {
     {
@@ -351,6 +356,25 @@ window.MAQ_INIT = function () {
   /* cofre: só registo de levantamento (o dinheiro é contado na empresa) */
   const temCofre = m => !!(m && m.entidade && m.tipo !== 'cafe' && m.estado !== 'armazem');
   const ultCofre = id => { let u = null; D('maq_cofre').forEach(x => { if (x.maquina === id && (!u || x.data > u.data)) u = x; }); return u; };
+  /* 11/12: cofres levantados ainda por contar (sem faturação nesse dia ou depois, antes do levantamento seguinte) */
+  const diaL = t => { const d = new Date(t); return new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+  const porContar = id => {
+    const C = D('maq_cofre').filter(x => x.maquina === id).sort((a, b) => String(a.data).localeCompare(String(b.data)));
+    const F = D('maq_fat').filter(f => f.maquina === id).map(f => String(f.data).slice(0, 10)).sort();
+    const usadas = new Set(); const out = [];
+    C.forEach((c, i) => { const d0 = diaL(c.data), d1 = C[i + 1] ? diaL(C[i + 1].data) : '9999'; const k = F.findIndex((f, j) => !usadas.has(j) && f >= d0 && f <= d1); if (k >= 0) usadas.add(k); else if (d0 >= '2026-11-01') out.push(c); });
+    return out;
+  };
+  window.cofresPorContar = () => D('maquinas').flatMap(m => porContar(m.id).map(c => ({ m, c }))).sort((a, b) => String(a.c.data).localeCompare(String(b.c.data)));
+  /* valor esperado: média por dia das últimas contagens × dias desde a contagem anterior */
+  const esperado = (id, dia) => {
+    const F = D('maq_fat').filter(f => f.maquina === id && String(f.data) < dia).sort((a, b) => String(a.data).localeCompare(String(b.data)));
+    if (F.length < 3) return null;
+    const pd = []; for (let i = 1; i < F.length; i++) { const dd = (new Date(F[i].data) - new Date(F[i - 1].data)) / 864e5; if (dd >= 3) pd.push(+F[i].valor / dd); }
+    const u = pd.slice(-4); if (u.length < 2) return null;
+    const med = u.reduce((s, x) => s + x, 0) / u.length, dias = (new Date(dia) - new Date(F[F.length - 1].data)) / 864e5;
+    return dias >= 3 ? { valor: med * dias, dias, med } : null;
+  };
   /* ecrã final do abastecimento: duas perguntas e um só botão */
   function abFimSheet() {
     const f = S.abFim; if (!f) return; const m = M(f.maq); if (!m) return;
@@ -366,6 +390,8 @@ window.MAQ_INIT = function () {
       <div class="sf"><span class="grow"></span><button class="btn pri" type="button" data-act="abFimOk" ${f.cofre === null || f.guia === null ? 'disabled' : ''}>Concluir</button></div>`);
   }
   async function registaCofre(m) {
+    const u = ultCofre(m.id);
+    if (u && Date.now() - new Date(u.data).getTime() < 2 * 3600e3) { toast(`O cofre da máquina ${m.numero} já foi registado às ${new Date(u.data).toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' })}: não registei outra vez.`); return true; }
     const r = await insertRows('maq_cofre', [{ maquina: m.id }]);
     if (!r) return false;
     let avisado = false;
@@ -655,15 +681,20 @@ window.MAQ_INIT = function () {
     },
     maqFat: d => {
       const m = M(d.id); if (!m) return;
-      openSheet(`<div class="sh"><h2>Faturação da máquina ${esc(m.numero)}</h2><button class="ib" data-act="close" aria-label="Fechar">${ic('x')}</button></div><div class="sb">
+      const pc = porContar(m.id), u = ultCofre(m.id), dia = pc.length ? diaL(pc[0].c ? pc[0].c.data : pc[0].data) : TODAY();
+      const info = pc.length ? `<p class="note" style="margin:0 0 12px">Cofre levantado a <b>${fDiaHora(pc[0].data)}</b>, ainda por contar${pc.length > 1 ? ` (há mais ${pc.length - 1} levantamento${pc.length > 2 ? 's' : ''} por contar)` : ''}.</p>`
+        : `<p class="note" style="margin:0 0 12px;color:#b3261e"><b>Esta máquina não tem nenhum cofre levantado por contar.</b> ${u ? `O último levantamento (${fDiaHora(u.data)}) já foi contado.` : ''} Confirme se é mesmo a máquina ${esc(m.numero)}.</p>`;
+      openSheet(`<div class="sh"><h2>Faturação da máquina ${esc(m.numero)}</h2><button class="ib" data-act="close" aria-label="Fechar">${ic('x')}</button></div><div class="sb">${info}
         <div class="fg"><div class="fld"><label for="ft-v">Valor contado (€)</label><input id="ft-v" type="number" step="0.01" inputmode="decimal" class="inp"></div>
-        <div class="fld"><label for="ft-d">Data</label><input id="ft-d" type="date" class="inp" value="${TODAY()}"></div>
+        <div class="fld"><label for="ft-d">Data</label><input id="ft-d" type="date" class="inp" value="${dia}"></div>
         <div class="fld full"><label for="ft-n">Notas</label><input id="ft-n" class="inp" placeholder="Opcional"></div></div></div>
         <div class="sf"><span class="grow"></span><button class="btn" data-act="close">Cancelar</button><button class="btn pri" data-act="maqFatOk" data-id="${m.id}">Guardar</button></div>`);
       setTimeout(() => $('#ft-v')?.focus(), 50);
     },
     maqFatOk: async (d, b) => {
       const m = M(d.id), v = parseFloat(String($('#ft-v')?.value || '').replace(',', '.')); if (!isFinite(v)) return toast('Escreva o valor.');
+      const dia = $('#ft-d')?.value || TODAY(), ex = esperado(m.id, dia);
+      if (ex && v < ex.valor * 0.6 && b.dataset.baixo !== String(v)) { b.dataset.baixo = String(v); b.textContent = 'Guardar mesmo assim'; toast(`Atenção: para ${Math.round(ex.dias)} dias esta máquina costuma dar cerca de ${eur(ex.valor)} (${eur(ex.med)}/dia). Conte outra vez ou veja se falta algum cofre.`); return; }
       b.disabled = true; const r = await insertRows('maq_fat', [{ maquina: m.id, valor: v, data: $('#ft-d')?.value || TODAY(), entidade: m.entidade, notas: $('#ft-n')?.value.trim() || null }]); b.disabled = false;
       if (r) { closeSheet(); toast(`Faturação de ${eur(v)} registada`); }
     },
