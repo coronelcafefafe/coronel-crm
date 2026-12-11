@@ -344,6 +344,7 @@ table.tt{width:100%;border-collapse:collapse;font-size:13.5px}
 <script src="maquinas.js?v=120"></script>
 <script src="vendas.js?v=92"></script><script src="loja.js?v=113"></script>
 <script src="extrato.js"></script>
+<script src="pagar.js?v=121"></script>
 <script>
 "use strict";
 /* ================= utilidades ================= */
@@ -579,7 +580,7 @@ function xdDocSheet(id){const d=S.data.xd_documentos.get(id);if(!d)return;const 
 const XD_PDF=['FT','FR','NC','FS','FPF','ORC'];
 const tokSB=async()=>(await S.db.auth.getSession()).data.session?.access_token||'';
 /* 11/12: registo de erros da app (tabela erros_app; só administradores leem). No máximo 20 por sessão, sem repetir. */
-const APP_V='v120';(()=>{const vistos=new Set();let n=0;const reg=(msg,det)=>{try{const k=String(msg).slice(0,200);if(!S?.db||!S?.me||vistos.has(k)||n>=20)return;vistos.add(k);n++;S.db.from('erros_app').insert({versao:APP_V,ecra:S.view||null,mensagem:k,detalhe:String(det||'').slice(0,2000),url:location.href.slice(0,300),agente:navigator.userAgent.slice(0,200)}).then(()=>{},()=>{})}catch(_){}};
+const APP_V='v121';(()=>{const vistos=new Set();let n=0;const reg=(msg,det)=>{try{const k=String(msg).slice(0,200);if(!S?.db||!S?.me||vistos.has(k)||n>=20)return;vistos.add(k);n++;S.db.from('erros_app').insert({versao:APP_V,ecra:S.view||null,mensagem:k,detalhe:String(det||'').slice(0,2000),url:location.href.slice(0,300),agente:navigator.userAgent.slice(0,200)}).then(()=>{},()=>{})}catch(_){}};
  window.addEventListener('error',e=>reg(e.message||'erro',(e.error&&e.error.stack)||(e.filename+':'+e.lineno)));
  window.addEventListener('unhandledrejection',e=>{const r=e.reason;reg((r&&r.message)||String(r),r&&r.stack)})})();
 async function appAcao(body){try{const r=await fetch(CFG.url+'/functions/v1/app-acoes',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(await tokSB()),apikey:CFG.anonKey},body:JSON.stringify(body)});return await r.json().catch(()=>({error:'erro '+r.status}))}catch(_){return{error:'Sem ligação. Tente outra vez.'}}}
@@ -633,11 +634,11 @@ function openSheet(html){$('#sheetc').innerHTML=html;$('#sheet').hidden=false;do
 function closeSheet(){$('#sheet').hidden=true;$('#sheetc').innerHTML='';document.body.classList.remove('lock');S.form=null;S.aiCtl?.abort()}
 
 /* ================= navegação ================= */
-const NAV=[['inicio','Início','home'],['leads','Negócios','lead'],['clientes','Clientes','users'],['agenda','Agenda e tarefas','cal'],['visitas','Visitas','pin'],['sep'],['encomendas','Encomendas','box'],['avencas','Avenças','repeat'],['pedidos','Pedidos e assistência','tool'],['pagamentos','Recebimentos','euro'],['pendentes','Pendentes','euro'],['comissoes','Comissões','euro'],['sep'],['catalogo','Catálogo','grid'],['compras','Compras','cart'],['assistente','Assistente Claude','spark'],['sep'],['mais','Equipa e conta','users']];
-const SO_VALORES=['pagamentos','compras','pendentes'];
+const NAV=[['inicio','Início','home'],['leads','Negócios','lead'],['clientes','Clientes','users'],['agenda','Agenda e tarefas','cal'],['visitas','Visitas','pin'],['sep'],['encomendas','Encomendas','box'],['avencas','Avenças','repeat'],['pedidos','Pedidos e assistência','tool'],['pagamentos','Recebimentos','euro'],['pendentes','Pendentes','euro'],['pagar','Contas a pagar','euro'],['comissoes','Comissões','euro'],['sep'],['catalogo','Catálogo','grid'],['compras','Compras','cart'],['assistente','Assistente Claude','spark'],['sep'],['mais','Equipa e conta','users']];
+const SO_VALORES=['pagamentos','compras','pendentes','pagar'];
 const navList=()=>NAV.filter(n=>(S.verValores||!SO_VALORES.includes(n[0]))&&(n[0]!=='comissoes'||S.isAdmin));
 const TABS=[['inicio','Início','home'],['clientes','Clientes','users'],['agenda','Agenda','cal'],['pedidos','Pedidos','tool'],['mais','Mais','menu']];
-const TITLES={login:'Entrar',semacesso:'Sem acesso',inicio:'Início',leads:'Negócios',clientes:'Clientes',agenda:'Agenda e tarefas',visitas:'Visitas',encomendas:'Encomendas',propostas:'Propostas',avencas:'Avenças',pedidos:'Pedidos e assistência',pagamentos:'Recebimentos',pendentes:'Pendentes',comissoes:'Comissões',catalogo:'Catálogo',compras:'Compras',assistente:'Assistente Claude',mais:'Equipa e conta',ficha:'Cliente'};
+const TITLES={pagar:'Contas a pagar',login:'Entrar',semacesso:'Sem acesso',inicio:'Início',leads:'Negócios',clientes:'Clientes',agenda:'Agenda e tarefas',visitas:'Visitas',encomendas:'Encomendas',propostas:'Propostas',avencas:'Avenças',pedidos:'Pedidos e assistência',pagamentos:'Recebimentos',pendentes:'Pendentes',comissoes:'Comissões',catalogo:'Catálogo',compras:'Compras',assistente:'Assistente Claude',mais:'Equipa e conta',ficha:'Cliente'};
 function go(v,params={},push=true){if(push&&(S.view!==v||JSON.stringify(S.params)!==JSON.stringify(params)))S.hist.push([S.view,S.params]);if(S.hist.length>30)S.hist.shift();S.view=v;S.params=params;render();window.scrollTo(0,0)}
 function back(){const h=S.hist.pop();if(h){S.view=h[0];S.params=h[1];render();window.scrollTo(0,0)}else go('inicio',{},false)}
 function navCounts(){return{pedidos:D('pedidos').filter(p=>p.estado!=='Concluído').length,pagamentos:D('pagamentos').filter(p=>p.estado!=='fechado').length,agenda:D('tarefas').filter(t=>!t.feito&&t.data&&t.data<=TODAY()&&isMine(t)).length}}
@@ -737,6 +738,8 @@ VIEWS.pendentes=()=>loadingOr(()=>{
 function avisosH(){const A=[];
  const ef=D('encomendas').filter(e=>e.estado==='Entregue'&&!e.faturaXd&&e.fornecedor!==OXI);if(ef.length)A.push(`<button class="row" data-act="go" data-v="encomendas"><span class="rt"><span class="r1">${ef.length} encomenda${ef.length===1?'':'s'} entregue${ef.length===1?'':'s'} por faturar</span><span class="r2">${esc(ef.slice(0,3).map(e=>entName(e.entidade)).join(', '))}${ef.length>3?'…':''}</span></span></button>`);
  const cp=window.cofresPorContar?cofresPorContar():[];if(cp.length)A.push(`<button class="row" data-act="go" data-v="maquinas"><span class="rt"><span class="r1">${cp.length} cofre${cp.length===1?'':'s'} levantado${cp.length===1?'':'s'} por contar</span><span class="r2">${esc(cp.slice(0,4).map(x=>'#'+x.m.numero).join(', '))}</span></span></button>`);
+ if(window.pagarResumo){const r=pagarResumo();if(r)A.push(`<button class="row" data-act="go" data-v="pagar"><span class="rt"><span class="r1">Contas a pagar: ${eur(r.v)}</span><span class="r2">${eur(r.sem)} vencido ou a vencer esta semana${r.n?` · plano da semana ${eur(r.pl)}`:''}</span></span></button>`);else if(window.pagarCarregar)setTimeout(pagarCarregar,500)}
+ const th=D('tarefas').filter(x=>!x.feito&&x.data&&String(x.data).slice(0,10)===TODAY());if(th.length)A.push(`<button class="row" data-act="go" data-v="agenda"><span class="rt"><span class="r1">${th.length} tarefa${th.length===1?'':'s'} para hoje</span><span class="r2">${esc(th.slice(0,2).map(x=>x.titulo||'').join(' · '))}</span></span></button>`);
  const tf=D('tarefas').filter(x=>!x.feito&&x.data&&String(x.data).slice(0,10)<TODAY());if(tf.length)A.push(`<button class="row" data-act="go" data-v="agenda"><span class="rt"><span class="r1">${tf.length} tarefa${tf.length===1?'':'s'} em atraso</span><span class="r2">${esc(tf.slice(0,2).map(x=>x.titulo||x.nome||'').filter(Boolean).join(' · '))}</span></span></button>`);
  const se=D('entidades').filter(e=>e.estado==='cliente'&&!String(e.email||'').trim()&&!emLit(e.id)&&xdPend(e.id).some(d=>diasAtraso(d)>0));if(se.length)A.push(`<button class="row" data-act="chipGo" data-v="clientes" data-c="Fichas incompletas"><span class="rt"><span class="r1">${se.length} cliente${se.length===1?'':'s'} com faturas vencidas e sem email</span><span class="r2">não recebem a cobrança automática</span></span></button>`);
  return A.length?`<div class="panel" style="margin-bottom:16px"><div class="ph"><h2>Por fazer</h2></div>${A.join('')}</div>`:''}
@@ -1687,7 +1690,7 @@ async function start(session){
  S.sample=CFG.claude===false?null:makeSample();S.assets=S.canWrite?{upload:uploadFoto}:null;schedule();
 }
 if(window.MAQ_INIT)MAQ_INIT();if(window.VENDAS_INIT)VENDAS_INIT();if(window.LOJA_INIT)LOJA_INIT();
-if(window.EXT_INIT)EXT_INIT();
+if(window.EXT_INIT)EXT_INIT();if(window.PAGAR_INIT)PAGAR_INIT();
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 boot();
 </script>
