@@ -344,7 +344,7 @@ table.tt{width:100%;border-collapse:collapse;font-size:13.5px}
 <script src="maquinas.js?v=120"></script>
 <script src="vendas.js?v=92"></script><script src="loja.js?v=113"></script>
 <script src="extrato.js"></script>
-<script src="pagar.js?v=121"></script>
+<script src="pagar.js?v=122"></script>
 <script>
 "use strict";
 /* ================= utilidades ================= */
@@ -580,7 +580,7 @@ function xdDocSheet(id){const d=S.data.xd_documentos.get(id);if(!d)return;const 
 const XD_PDF=['FT','FR','NC','FS','FPF','ORC'];
 const tokSB=async()=>(await S.db.auth.getSession()).data.session?.access_token||'';
 /* 11/12: registo de erros da app (tabela erros_app; só administradores leem). No máximo 20 por sessão, sem repetir. */
-const APP_V='v121';(()=>{const vistos=new Set();let n=0;const reg=(msg,det)=>{try{const k=String(msg).slice(0,200);if(!S?.db||!S?.me||vistos.has(k)||n>=20)return;vistos.add(k);n++;S.db.from('erros_app').insert({versao:APP_V,ecra:S.view||null,mensagem:k,detalhe:String(det||'').slice(0,2000),url:location.href.slice(0,300),agente:navigator.userAgent.slice(0,200)}).then(()=>{},()=>{})}catch(_){}};
+const APP_V='v122';(()=>{const vistos=new Set();let n=0;const reg=(msg,det)=>{try{const k=String(msg).slice(0,200);if(!S?.db||!S?.me||vistos.has(k)||n>=20)return;vistos.add(k);n++;S.db.from('erros_app').insert({versao:APP_V,ecra:S.view||null,mensagem:k,detalhe:String(det||'').slice(0,2000),url:location.href.slice(0,300),agente:navigator.userAgent.slice(0,200)}).then(()=>{},()=>{})}catch(_){}};
  window.addEventListener('error',e=>reg(e.message||'erro',(e.error&&e.error.stack)||(e.filename+':'+e.lineno)));
  window.addEventListener('unhandledrejection',e=>{const r=e.reason;reg((r&&r.message)||String(r),r&&r.stack)})})();
 async function appAcao(body){try{const r=await fetch(CFG.url+'/functions/v1/app-acoes',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(await tokSB()),apikey:CFG.anonKey},body:JSON.stringify(body)});return await r.json().catch(()=>({error:'erro '+r.status}))}catch(_){return{error:'Sem ligação. Tente outra vez.'}}}

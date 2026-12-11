@@ -29,7 +29,7 @@ window.PAGAR_INIT = () => {
       const REC = new Map((ec.data || []).filter(x => +x.a_receber > 0.005).map(x => [x.codigo_fornecedor, +x.a_receber]));
       const itens = [
         ...(cp.data || []).map(c => ({ ref: 'cp:' + c.id, tipo: 'cp', id: c.id, credor: c.credor, doc: [c.descricao, c.documento].filter(Boolean).join(' · '), valor: c.valor == null ? null : +c.valor, venc: c.vencimento, pri: c.prioridade, notas: c.notas })),
-        ...(xc.data || []).map(x => ({ ref: 'xd:' + x.xd_id, tipo: 'xd', cod: x.codigo_xd, credor: FN.get(x.codigo_xd) || x.codigo_xd, doc: [x.tipo, x.serie && x.numero ? x.serie + '/' + x.numero : x.numero, x.v_referencia ? 'V/ ' + x.v_referencia : ''].filter(Boolean).join(' '), valor: +x.pendente, venc: x.vencimento || x.data, pri: FP.get(x.codigo_xd) || 'pode_esperar', rec: REC.get(x.codigo_xd) || 0 })),
+        ...(xc.data || []).map(x => ({ ref: 'xd:' + x.xd_id, tipo: 'xd', cod: x.codigo_xd, credor: FN.get(x.codigo_xd) || x.codigo_xd, doc: [String(x.numero || '').includes(' ') ? x.numero : [x.tipo, x.numero].filter(Boolean).join(' '), x.v_referencia ? 'sua ref. ' + String(x.v_referencia).replace(/^V\/\s*/i, '') : ''].filter(Boolean).join(' · '), valor: +x.pendente, venc: x.vencimento || x.data, pri: FP.get(x.codigo_xd) || 'pode_esperar', rec: REC.get(x.codigo_xd) || 0 })),
       ];
       P.d = { sem, itens, plano: new Map((pl.data || []).map(p => [p.ref, +p.valor || 0])), disp: cx.data?.disponivel ?? null, FP };
     } catch (e) { P.erro = (e && e.message) || 'Sem ligação'; }
@@ -41,12 +41,27 @@ window.PAGAR_INIT = () => {
   const linha = x => {
     const a = atraso(x.venc), no = P.d.plano.has(x.ref);
     return `<div class="row" style="align-items:center"><label style="display:flex;align-items:center;padding-right:10px"><input type="checkbox" data-cp-plano="${esc(x.ref)}" ${no ? 'checked' : ''} title="No plano desta semana"></label>
-      <span class="rt"><span class="r1">${esc(x.credor)}${x.tipo === 'xd' ? ' ' + badge('XD', 'info') : ''}</span><span class="r2">${esc(x.doc || '')}${x.venc ? ` · vence ${fD(x.venc)}${a > 0 ? ` · <b style="color:var(--bad)">${a} dias de atraso</b>` : ''}` : ' · sem data'}${x.rec ? ` · <b>também nos deve ${eur(x.rec)}</b> (encontro de contas)` : ''}${x.notas ? `<br>${esc(x.notas)}` : ''}</span></span>
+      <span class="rt"><span class="r1">${esc(x.credor)}${x.tipo === 'xd' ? ' ' + badge('XD', 'info') : ''}</span><span class="r2">${esc(x.doc || '')}${x.venc ? ` · vence ${fD(x.venc)}${a > 0 ? ` · <b style="color:var(--bad)">${a} dias de atraso</b>` : ''}` : ' · sem data'}${x.rec && !x.sub ? ` · <b>também nos deve ${eur(x.rec)}</b> (encontro de contas)` : ''}${x.notas ? `<br>${esc(x.notas)}` : ''}</span></span>
       <span class="rr" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end"><span class="num">${x.valor == null ? '—' : eur(x.valor)}</span>
-      <select class="inp" style="width:auto;padding:4px 8px" data-cp-pri="${esc(x.tipo === 'xd' ? 'xd:' + x.cod : x.ref)}">${Object.entries(PRI).map(([k, [t]]) => `<option value="${k}" ${k === x.pri ? 'selected' : ''}>${t}</option>`).join('')}</select>
+      ${x.sub ? '' : `<select class="inp" style="width:auto;padding:4px 8px" data-cp-pri="${esc(x.tipo === 'xd' ? 'xd:' + x.cod : x.ref)}">${Object.entries(PRI).map(([k, [t]]) => `<option value="${k}" ${k === x.pri ? 'selected' : ''}>${t}</option>`).join('')}</select>`}
       ${x.tipo === 'cp' ? `<button class="btn" type="button" data-act="cpPaga" data-id="${x.id}">Paga</button>` : ''}</span></div>`;
   };
 
+  /* as faturas do XD aparecem juntas por fornecedor (toque para ver cada uma) */
+  const blocos = L => {
+    const out = [], vistos = new Set();
+    L.forEach(x => {
+      if (x.tipo !== 'xd') { out.push(linha(x)); return; }
+      if (vistos.has(x.cod)) return; vistos.add(x.cod);
+      const F = L.filter(y => y.tipo === 'xd' && y.cod === x.cod); if (F.length === 1) { out.push(linha(x)); return; }
+      const tot = F.reduce((s, y) => s + (y.valor || 0), 0), np = F.filter(y => P.d.plano.has(y.ref)), a = atraso(F[0].venc), aberto = P.abertos?.has(x.cod);
+      out.push(`<div class="row" style="align-items:center"><label style="display:flex;align-items:center;padding-right:10px"><input type="checkbox" data-cp-forn="${esc(x.cod)}" ${np.length === F.length ? 'checked' : ''} ${np.length && np.length < F.length ? 'data-meio="1"' : ''} title="Todas no plano desta semana"></label>
+        <span class="rt" role="button" data-act="cpAbrir" data-c="${esc(x.cod)}" style="cursor:pointer"><span class="r1">${esc(x.credor)} ${badge('XD', 'info')} <span class="note">${F.length} faturas ${aberto ? '▴' : '▾'}</span></span><span class="r2">mais antiga ${fD(F[0].venc)}${a > 0 ? ` · <b style="color:var(--bad)">${a} dias de atraso</b>` : ''}${np.length ? ` · <b>${np.length} no plano (${eur(np.reduce((s, y) => s + (y.valor || 0), 0))})</b>` : ''}${x.rec ? ` · <b>também nos deve ${eur(x.rec)}</b> (encontro de contas)` : ''}</span></span>
+        <span class="rr" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end"><span class="num">${eur(tot)}</span><select class="inp" style="width:auto;padding:4px 8px" data-cp-pri="xd:${esc(x.cod)}">${Object.entries(PRI).map(([k, [t]]) => `<option value="${k}" ${k === x.pri ? 'selected' : ''}>${t}</option>`).join('')}</select></span></div>`
+        + (aberto ? `<div style="padding-left:28px;background:var(--bg2,#f7f7f8)">${F.map(y => linha({ ...y, sub: true })).join('')}</div>` : ''));
+    });
+    return out;
+  };
   VIEWS.pagar = () => loadingOr(() => {
     if (!S.verValores) return `<div class="pg"><div class="panel empty"><b>Sem acesso</b>Este ecrã é só para a administração.</div></div>`;
     if (!P.d && !P.busy && !P.erro) setTimeout(carregar, 0);
@@ -67,7 +82,7 @@ window.PAGAR_INIT = () => {
         <p class="note" style="margin:0 0 8px">Escreva quanto pode pagar esta semana e carregue em Sugerir: a app escolhe primeiro o obrigatório, depois o essencial, das contas mais atrasadas para as mais recentes. Pode marcar ou tirar à mão (quadrados à esquerda). O plano vira uma só tarefa na agenda.</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input class="inp" id="cp-disp" type="number" step="0.01" min="0" placeholder="Disponível (€)" value="${disp != null ? disp : ''}" style="max-width:180px"><button class="btn gold" type="button" data-act="cpSugerir">Sugerir plano</button><button class="btn" type="button" data-act="cpTarefa" ${P.d.plano.size ? '' : 'disabled'}>Pôr o plano na agenda</button><button class="btn" type="button" data-act="cpNova">${ic('plus', 18)}Nova conta</button><button class="btn" type="button" data-act="cpRecarregar">Atualizar</button></div>
       </div></div>
-      ${grupos.map(([k, L]) => `<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>${PRI[k][0]}</h2><span class="note">${L.length} · ${eur(L.reduce((s, x) => s + (x.valor || 0), 0))}</span></div>${L.map(linha).join('')}</div>`).join('')}
+      ${grupos.map(([k, L]) => `<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>${PRI[k][0]}</h2><span class="note">${L.length} · ${eur(L.reduce((s, x) => s + (x.valor || 0), 0))}</span></div>${blocos(L).join('')}</div>`).join('')}
       <p class="note">As faturas marcadas XD são as de fornecedores lançadas no XD; ficam pagas quando o pagamento é lançado no XD. A prioridade de uma fatura do XD vale para todas as faturas desse fornecedor.</p></div>`;
   });
 
@@ -78,6 +93,7 @@ window.PAGAR_INIT = () => {
   document.addEventListener('change', async e => {
     const t = e.target;
     if (t.dataset?.cpPlano) { const x = P.d?.itens.find(i => i.ref === t.dataset.cpPlano); if (x) { await setPlano(x.ref, t.checked, x.valor || 0); render(); } }
+    if (t.dataset?.cpForn) { const F = P.d?.itens.filter(i => i.tipo === 'xd' && i.cod === t.dataset.cpForn) || []; for (const y of F) await setPlano(y.ref, t.checked, y.valor || 0); render(); }
     if (t.dataset?.cpPri) {
       const r = t.dataset.cpPri, v = t.value;
       const q = r.startsWith('xd:') ? S.db.from('forn_prioridade').upsert({ codigo_xd: r.slice(3), prioridade: v, atualizado: new Date().toISOString() }) : S.db.from('contas_pagar').update({ prioridade: v, atualizado: new Date().toISOString() }).eq('id', r.slice(3));
@@ -86,6 +102,7 @@ window.PAGAR_INIT = () => {
     }
   });
   Object.assign(ACT, {
+    cpAbrir: d => { P.abertos = P.abertos || new Set(); P.abertos.has(d.c) ? P.abertos.delete(d.c) : P.abertos.add(d.c); render(); },
     cpRecarregar: () => { P.d = null; carregar(); render(); },
     cpSugerir: async (d, b) => {
       const disp = parseFloat(String($('#cp-disp')?.value || '').replace(',', '.')); if (!isFinite(disp) || disp < 0) return toast('Escreva quanto pode pagar esta semana.');
