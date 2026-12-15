@@ -580,7 +580,7 @@ function xdDocSheet(id){const d=S.data.xd_documentos.get(id);if(!d)return;const 
 const XD_PDF=['FT','FR','NC','FS','FPF','ORC'];
 const tokSB=async()=>(await S.db.auth.getSession()).data.session?.access_token||'';
 /* 11/12: registo de erros da app (tabela erros_app; só administradores leem). No máximo 20 por sessão, sem repetir. */
-const APP_V='v123';(()=>{const vistos=new Set();let n=0;const reg=(msg,det)=>{try{const k=String(msg).slice(0,200);if(!S?.db||!S?.me||vistos.has(k)||n>=20)return;vistos.add(k);n++;S.db.from('erros_app').insert({versao:APP_V,ecra:S.view||null,mensagem:k,detalhe:String(det||'').slice(0,2000),url:location.href.slice(0,300),agente:navigator.userAgent.slice(0,200)}).then(()=>{},()=>{})}catch(_){}};
+const APP_V='v124';(()=>{const vistos=new Set();let n=0;const reg=(msg,det)=>{try{const k=String(msg).slice(0,200);if(!S?.db||!S?.me||vistos.has(k)||n>=20)return;vistos.add(k);n++;S.db.from('erros_app').insert({versao:APP_V,ecra:S.view||null,mensagem:k,detalhe:String(det||'').slice(0,2000),url:location.href.slice(0,300),agente:navigator.userAgent.slice(0,200)}).then(()=>{},()=>{})}catch(_){}};
  window.addEventListener('error',e=>reg(e.message||'erro',(e.error&&e.error.stack)||(e.filename+':'+e.lineno)));
  window.addEventListener('unhandledrejection',e=>{const r=e.reason;reg((r&&r.message)||String(r),r&&r.stack)})})();
 async function appAcao(body){try{const r=await fetch(CFG.url+'/functions/v1/app-acoes',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(await tokSB()),apikey:CFG.anonKey},body:JSON.stringify(body)});return await r.json().catch(()=>({error:'erro '+r.status}))}catch(_){return{error:'Sem ligação. Tente outra vez.'}}}
@@ -1682,7 +1682,7 @@ async function start(session){
  if(error||!m||!m.email){started=false;S.view='semacesso';S.loginEmail=session.user.email;render();return}
  S.uid=session.user.id;S.canWrite=m.papel!=='leitura';S.isAdmin=m.papel==='admin';S.verValores=m.papel==='admin'||!!m.acesso_total;
  S.me={name:m.nome||session.user.email,email:m.email,avatarUrl:avatarFor(m.nome||session.user.email)};
- S.view='inicio';S.hist=[];render();
+ S.view='inicio';S.hist=[];abrirLink(false);render();
  await loadTeam();
  const xdP=loadTable('xd_documentos').catch(e=>{console.warn('xd',e);S.ready.xd_documentos=true;schedule()}); /* em paralelo: os números do Início vêm daqui */
  await Promise.all(COLS.map(c=>loadTable(c).catch(e=>{console.warn(c,e);S.ready[c]=true})));
@@ -1691,6 +1691,9 @@ async function start(session){
  S.db.channel('crm').on('postgres_changes',{event:'*',schema:'public'},p=>{const col=p.table;if(col==='membros'){loadTeam();return}if(!S.data[col])return;if(p.eventType==='DELETE'){if(p.old?.id)S.data[col].delete(p.old.id)}else{const o=fromRow(p.new);if(SEL[col]){delete o.custo;const q=S.data[col].get(o.id);if(q)o.custo=q.custo}S.data[col].set(o.id,o)}schedule()}).subscribe();
  S.sample=CFG.claude===false?null:makeSample();S.assets=S.canWrite?{upload:uploadFoto}:null;schedule();
 }
+/* v124: links diretos para a ficha de um cliente (crm.coronelcafe.com/#c=<id>), p. ex. a partir da lista de contas correntes */
+function abrirLink(rend=true){const m=/^#c=([0-9a-f-]{36})$/i.exec(location.hash||'');if(!m||!S.uid)return;if(S.view==='ficha'&&S.params?.id===m[1])return;try{history.replaceState(null,'',location.pathname+location.search)}catch(_){}if(rend)go('ficha',{id:m[1]});else{S.view='ficha';S.params={id:m[1]};S.hist=[['inicio',{}]]}}
+window.addEventListener('hashchange',()=>abrirLink(true));
 if(window.MAQ_INIT)MAQ_INIT();if(window.VENDAS_INIT)VENDAS_INIT();if(window.LOJA_INIT)LOJA_INIT();
 if(window.EXT_INIT)EXT_INIT();if(window.PAGAR_INIT)PAGAR_INIT();
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
