@@ -44,6 +44,7 @@ input[type=range]{width:100%;accent-color:var(--gold);height:28px;margin:0}
 .clip .cb b{font-weight:600;font-variant-numeric:tabular-nums}
 .clip .cb small{color:var(--ink-2);display:block}
 .add{display:flex;gap:8px;flex-wrap:wrap}
+a.btn{color:inherit;text-decoration:none}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--surface);cursor:pointer;font-weight:500;white-space:nowrap}
 .btn.pri{background:var(--ink);color:var(--surface);border-color:var(--ink)}
 .btn.gold{background:var(--gold);border-color:var(--gold);color:#1D1D1F}
@@ -779,7 +780,7 @@ document.fonts?.load?.('700 40px "Hanken Grotesk"').then(() => document.fonts.lo
   let pj = null; try { pj = await DB.get('proj', 'atual'); } catch (_) { saveOk = false; saveStatus(); }
   if (!pj || !((pj.clips || []).length || (pj.music || []).length)) return;
   const n = (pj.clips || []).length, d = new Date(pj.saved || Date.now());
-  document.body.classList.add('pend'); $('#resume').classList.remove('hide');
+  document.body.classList.add('pend'); $('#resume').classList.remove('hide'); window.scrollTo(0, 0);
   $('#resumeTxt').textContent = `${n} clip${n === 1 ? '' : 's'} · guardado a ${d.toLocaleDateString('pt-PT')} às ${d.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' })}`;
   const fim = () => { document.body.classList.remove('pend'); $('#resume').classList.add('hide'); };
   $('#resumeGo').onclick = async () => { const b = $('#resumeGo'); b.disabled = true; b.textContent = 'A abrir…'; audio(); fim(); await restore(pj); };
