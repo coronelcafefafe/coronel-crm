@@ -1,5 +1,5 @@
 // Coronel CRM · service worker: guarda a app para abrir depressa; os dados vêm sempre do Supabase.
-const CACHE = "coronel-crm-v126";
+const CACHE = "coronel-crm-v127";
 const SHELL = ["./", "index.html", "config.js", "maquinas.js?v=120", "qrcode-gen.js", "vendas.js?v=92", "loja.js?v=113", "extrato.js", "pagar.js?v=122", "video.html", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", e => {
