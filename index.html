@@ -384,6 +384,7 @@ tool:'M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94
 euro:'M18 6.5A7 7 0 1 0 18 17.5M4 10h10M4 14h10',
 grid:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
 cart:'M3 4h2l2.4 11h11L21 8H6.2M9 20.5a1 1 0 1 0 0-2 1 1 0 0 0 0 2M18 20.5a1 1 0 1 0 0-2 1 1 0 0 0 0 2',
+film:'M4 4h16v16H4zM8 4v16M16 4v16M4 8h4M4 12h4M4 16h4M16 8h4M16 12h4M16 16h4',
 spark:'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',
 plus:'M12 5v14M5 12h14',
 menu:'M4 7h16M4 12h16M4 17h16',
@@ -634,7 +635,7 @@ function openSheet(html){$('#sheetc').innerHTML=html;$('#sheet').hidden=false;do
 function closeSheet(){$('#sheet').hidden=true;$('#sheetc').innerHTML='';document.body.classList.remove('lock');S.form=null;S.aiCtl?.abort()}
 
 /* ================= navegação ================= */
-const NAV=[['inicio','Início','home'],['leads','Negócios','lead'],['clientes','Clientes','users'],['agenda','Agenda e tarefas','cal'],['visitas','Visitas','pin'],['sep'],['encomendas','Encomendas','box'],['avencas','Avenças','repeat'],['pedidos','Pedidos e assistência','tool'],['pagamentos','Recebimentos','euro'],['pendentes','Pendentes','euro'],['pagar','Contas a pagar','euro'],['comissoes','Comissões','euro'],['sep'],['catalogo','Catálogo','grid'],['compras','Compras','cart'],['assistente','Assistente Claude','spark'],['sep'],['mais','Equipa e conta','users']];
+const NAV=[['inicio','Início','home'],['leads','Negócios','lead'],['clientes','Clientes','users'],['agenda','Agenda e tarefas','cal'],['visitas','Visitas','pin'],['sep'],['encomendas','Encomendas','box'],['avencas','Avenças','repeat'],['pedidos','Pedidos e assistência','tool'],['pagamentos','Recebimentos','euro'],['pendentes','Pendentes','euro'],['pagar','Contas a pagar','euro'],['comissoes','Comissões','euro'],['sep'],['catalogo','Catálogo','grid'],['compras','Compras','cart'],['assistente','Assistente Claude','spark'],['video','Editor de vídeo','film'],['sep'],['mais','Equipa e conta','users']];
 const SO_VALORES=['pagamentos','compras','pendentes','pagar'];
 const navList=()=>NAV.filter(n=>(S.verValores||!SO_VALORES.includes(n[0]))&&(n[0]!=='comissoes'||S.isAdmin));
 const TABS=[['inicio','Início','home'],['clientes','Clientes','users'],['agenda','Agenda','cal'],['pedidos','Pedidos','tool'],['mais','Mais','menu']];
@@ -1058,6 +1059,8 @@ function revPrecosH(){
  ${bloco('Máquinas: sem preço de venda na máquina','Sem este preço, a rentabilidade esperada de cada máquina fica incompleta.','<th class="num">Custo un.</th>',semPm.map(a=>linha(a,`<td class="num">${a.custo!=null&&a.custo!==''?eur(+a.custo/un(a)):'—'}</td>`)))}
  ${semCusto.length?bloco('Máquinas: sem preço de custo','Lance o custo na ficha do artigo no XD.','<th></th>',semCusto.map(a=>linha(a,'<td></td>'))):''}`;
 }
+/* editor de vídeo (video.html): cortar e juntar vídeos, imagens e música para o Instagram; corre todo no telemóvel */
+VIEWS.video=()=>`<div class="pg"><div class="panel"><div class="ph"><h2>Editor de vídeo</h2></div><div class="pb"><p style="margin:0 0 10px">Corte e junte vídeos, ponha fotografias e música, e exporte em MP4 para Reels, Stories ou TikTok (9:16, 4:5, 1:1 ou 16:9).</p><p class="note" style="margin:0 0 14px">Os ficheiros ficam só no telemóvel, nada é enviado. Música do Instagram: exporte sem música e escolha-a no Instagram ao publicar.</p><a class="btn pri" href="video.html">${ic('film',16)}Abrir o editor</a></div></div></div>`;
 VIEWS.mais=()=>`<div class="pg"><div class="mgrid">${navList().filter(n=>n[0]!=='sep'&&n[0]!=='mais').map(n=>`<button data-act="go" data-v="${n[0]}">${ic(n[2],20)}<span>${n[1]}</span></button>`).join('')}</div>
  ${S.me?`<div class="panel" style="padding:14px 16px;display:flex;gap:12px;align-items:center"><div class="me"><img src="${esc(S.me.avatarUrl)}" alt=""></div><div><b>${esc(S.me.name||'Utilizador')}</b><div class="note">${S.canWrite?'Pode criar e editar registos':'Acesso só de leitura'}</div></div></div>`:''}
  ${S.me?`<div class="panel"><div class="ph"><h2>A minha palavra-passe</h2></div><div class="pb"><div class="fg"><div class="fld"><label for="pw1">Nova palavra-passe</label><input id="pw1" type="password" autocomplete="new-password"></div><div class="fld"><label for="pw2">Repetir</label><input id="pw2" type="password" autocomplete="new-password"></div><div class="fld" style="justify-content:flex-end"><button class="btn pri" data-act="pwSet">Guardar palavra-passe</button></div></div><p class="note">Com a palavra-passe definida, entra no CRM com o seu email e esta palavra-passe, sem precisar do link por email.</p></div></div>`:''}
