@@ -141,6 +141,7 @@ body.pend .add,body.pend #emptySt{display:none!important}
 <main>
   <div class="stage">
     <canvas id="cv" width="540" height="960"></canvas>
+    <div class="resume hide" id="claudeBox" style="z-index:3"><b>O Claude alterou este projeto</b><span id="claudeTxt"></span><div class="row" style="justify-content:center;margin-top:6px"><button class="btn gold" id="claudeGo">Abrir a versão alterada</button><button class="btn" id="claudeNo">Agora não</button></div></div>
     <div class="resume hide" id="resume"><b>Tem um projeto guardado</b><span id="resumeTxt"></span><div class="row" style="justify-content:center;margin-top:6px"><button class="btn gold" id="resumeGo">Continuar</button><button class="btn" id="resumeNew">Começar novo</button></div></div>
     <div class="empty-st" id="emptySt"><b>Comece por juntar vídeos ou imagens</b><span>Toque em «+ Vídeo» ou «+ Imagem».<br>Os ficheiros ficam só no seu telemóvel.</span></div>
   </div>
@@ -208,7 +209,15 @@ body.pend .add,body.pend #emptySt{display:none!important}
 
   <section class="sec">
     <h2>Projeto</h2>
-    <div class="panel"><p class="note" id="saveInfo" style="margin:0 0 10px"></p><button class="btn sm bad" id="newBtn">Começar projeto novo</button></div>
+    <div class="panel">
+      <div class="fld" style="margin-top:0"><label>Nome do projeto (é também o nome da pasta no Google Drive)</label><input id="pNome" maxlength="80" style="width:100%;min-height:40px;border-radius:10px;border:1px solid var(--line);background:var(--surface);padding:0 10px"></div>
+      <p class="note" id="saveInfo" style="margin:0 0 10px"></p><button class="btn sm bad" id="newBtn">Começar projeto novo</button>
+    </div>
+  </section>
+
+  <section class="sec">
+    <h2>Google Drive</h2>
+    <div class="panel" id="drvPanel"><p class="note" style="margin:0">A verificar a ligação…</p></div>
   </section>
 </main>
 
@@ -241,6 +250,8 @@ body.pend .add,body.pend #emptySt{display:none!important}
 <div id="pool"></div>
 <div class="toast" id="toast"></div>
 
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script>
 (() => {
 'use strict';
@@ -251,7 +262,9 @@ const ICON = { play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4
 const FMT = { '9:16': [9, 16], '4:5': [4, 5], '1:1': [1, 1], '16:9': [16, 9] };
 const MIN_LEN = 0.3, TILE = 45, LANE_T = 30, LANE_M = 40;
 
-const S = { fmt: '9:16', clips: [], music: [], texts: [], logo: { on: false, pos: 'tr', size: 0.16 }, sel: null, pos: 0, playing: false, exporting: false, savedAt: null, pps: 40, ppsAuto: true, shift: null };
+const newPid = () => crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); });
+const nomeDef = () => 'Vídeo ' + new Date().toLocaleDateString('pt-PT') + ' ' + new Date().toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' });
+const S = { pid: newPid(), nome: nomeDef(), versao: 0, fmt: '9:16', clips: [], music: [], texts: [], logo: { on: false, pos: 'tr', size: 0.16 }, sel: null, pos: 0, playing: false, exporting: false, savedAt: null, pps: 40, ppsAuto: true, shift: null };
 const ALL = new Map();          // todos os clips/músicas criados nesta sessão (para desfazer)
 const STRIPS = new Map();       // fotogramas de cada ficheiro de vídeo (para a fita na linha de tempo)
 const PEAKS = new Map();        // forma da onda de cada música
@@ -377,7 +390,7 @@ async function makePeaks(fid, blob) {
 /* ---------- projeto guardado no telemóvel (IndexedDB) ---------- */
 const DB = (() => {
   let dbp = null;
-  const open = () => dbp || (dbp = new Promise((ok, ko) => { const r = indexedDB.open('coronel-video', 1); r.onupgradeneeded = () => { r.result.createObjectStore('files'); r.result.createObjectStore('proj'); }; r.onsuccess = () => ok(r.result); r.onerror = () => { dbp = null; ko(r.error); }; }));
+  const open = () => dbp || (dbp = new Promise((ok, ko) => { const r = indexedDB.open('coronel-video', 2); r.onupgradeneeded = () => { for (const n of ['files', 'proj', 'saidas', 'drive']) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n); }; r.onsuccess = () => ok(r.result); r.onerror = () => { dbp = null; ko(r.error); }; }));
   const tx = (st, mode, fn) => open().then(db => new Promise((ok, ko) => { const t = db.transaction(st, mode), q = fn(t.objectStore(st)); t.oncomplete = () => ok(q && q.result); t.onerror = () => ko(t.error); t.onabort = () => ko(t.error); }));
   return { get: (st, k) => tx(st, 'readonly', s => s.get(k)), put: (st, k, v) => tx(st, 'readwrite', s => s.put(v, k)), del: (st, k) => tx(st, 'readwrite', s => s.delete(k)), keys: st => tx(st, 'readonly', s => s.getAllKeys()), clear: st => tx(st, 'readwrite', s => s.clear()) };
 })();
@@ -391,7 +404,7 @@ function keepFile(f) {
 function snapshot() {
   const pick = (o, ks) => Object.fromEntries(ks.map(k => [k, o[k]]));
   return {
-    v: 2, fmt: S.fmt, logo: { ...S.logo }, texts: S.texts.map(t => ({ ...t })),
+    v: 3, pid: S.pid, nome: S.nome, fmt: S.fmt, logo: { ...S.logo }, texts: S.texts.map(t => ({ ...t })),
     clips: S.clips.map(c => pick(c, ['id', 'type', 'fid', 'name', 'src', 'a', 'b', 'vol', 'fit', 'dur', 'zoom', 'tr', 'sc', 'ox', 'oy'])),
     music: S.music.map(m => pick(m, ['id', 'fid', 'name', 'src', 'at', 'from', 'len', 'vol', 'fade'])),
   };
@@ -407,8 +420,8 @@ function changed() { if (restoring || document.body.classList.contains('pend')) 
 async function saveNow() { clearTimeout(saveT); saveT = 0; if (restoring) return; mark(); await persist(); }
 async function persist() {
   if (!booted || document.body.classList.contains('pend')) return;
-  try { await DB.put('proj', 'atual', { ...snapshot(), saved: Date.now() }); saveOk = true; S.savedAt = new Date(); } catch (_) { saveOk = false; }
-  saveStatus();
+  try { await DB.put('proj', 'atual', { ...snapshot(), versao: S.versao, saved: Date.now() }); saveOk = true; S.savedAt = new Date(); } catch (_) { saveOk = false; }
+  saveStatus(); drvTabela();
 }
 function saveStatus() {
   const e = $('#saveInfo'); if (!e) return;
@@ -419,8 +432,17 @@ function saveStatus() {
 function applySnap(sn) {
   stop();
   S.fmt = FMT[sn.fmt] ? sn.fmt : '9:16'; S.logo = { ...S.logo, ...(sn.logo || {}) }; S.texts = (sn.texts || []).map(t => ({ ...t }));
-  S.clips = (sn.clips || []).map(x => ALL.has(x.id) ? Object.assign(ALL.get(x.id), x) : null).filter(Boolean);
-  S.music = (sn.music || []).map(x => ALL.has(x.id) ? Object.assign(ALL.get(x.id), x) : null).filter(Boolean);
+  if (sn.nome) S.nome = sn.nome;
+  // um clip que ainda não existe neste telemóvel (ex.: o Claude dividiu um clip) é criado a partir de outro com o mesmo ficheiro
+  const obj = x => {
+    if (ALL.has(x.id)) return Object.assign(ALL.get(x.id), x);
+    const base = [...ALL.values()].find(o => o.fid === x.fid && (o.el || o.img)); if (!base) return null;
+    const n = base.el ? (base.type === 'video' ? newVideoFrom(base, x.a, x.b) : newMusicFrom(base, {})) : reg({ ...base, id: ++uid });
+    ALL.delete(n.id); Object.assign(n, x); reg(n); uid = Math.max(uid, +x.id || 0); return n;
+  };
+  S.clips = (sn.clips || []).map(obj).filter(Boolean);
+  S.music = (sn.music || []).map(obj).filter(Boolean);
+  S.texts.forEach(t => uid = Math.max(uid, +t.id || 0));
   if (S.sel && !findSel()) S.sel = null;
   syncFmt(); setCanvas(); S.pos = clamp(S.pos, 0, total()); render(); showFrame(S.pos);
 }
@@ -434,6 +456,7 @@ async function restore(pj) {
   restoring = true; const falta = [], urls = new Map();
   const getF = async fid => { if (!urls.has(fid)) { let r = null; try { r = await DB.get('files', fid); } catch (_) { } urls.set(fid, r && r.blob ? { url: URL.createObjectURL(r.blob), blob: r.blob } : null); } return urls.get(fid); };
   S.fmt = FMT[pj.fmt] ? pj.fmt : '9:16'; S.logo = { ...S.logo, ...(pj.logo || {}) }; S.texts = Array.isArray(pj.texts) ? pj.texts : [];
+  if (pj.pid) S.pid = pj.pid; if (pj.nome) S.nome = pj.nome; S.versao = pj.versao || 0;
   syncFmt(); setCanvas();
   for (const x of pj.clips || []) {
     const f = await getF(x.fid); if (!f) { falta.push(x.name); continue; }
@@ -454,12 +477,14 @@ async function restore(pj) {
   if (falta.length) toast('Faltam ' + falta.length + ' ficheiro(s) do projeto: o telemóvel pode tê-los apagado.');
   try { const usados = new Set([...S.clips, ...S.music].map(o => o.fid)); for (const k of await DB.keys('files')) if (!usados.has(k)) DB.del('files', k); } catch (_) { }
   H.u = []; H.r = []; H.cur = null; mark(); persist();
+  drvVerClaude();
 }
 async function novoProjeto() {
   stop();
   for (const o of [...S.clips, ...S.music]) if (o.el) o.el.pause();
   S.clips = []; S.music = []; S.texts = []; S.sel = null; S.pos = 0; S.savedAt = null; S.ppsAuto = true; S.logo = { on: false, pos: 'tr', size: 0.16 };
-  try { await DB.clear('files'); await DB.del('proj', 'atual'); } catch (_) { }
+  S.pid = newPid(); S.nome = nomeDef(); S.versao = 0;
+  try { await DB.clear('files'); await DB.del('proj', 'atual'); await DB.del('drive', 'up'); } catch (_) { }
   H.u = []; H.r = []; H.cur = null; mark();
   render(); showFrame(0);
 }
@@ -513,11 +538,11 @@ $('#inM').onchange = e => { const f = e.target.files[0]; e.target.value = ''; au
 
 /* ---------- desenho do vídeo: clips, transições, textos e logótipo ---------- */
 const TR = 0.35; // meia duração de uma transição (s)
-function paint(c, p, alpha, dx) {
+function paint(c, p, alpha, dx, dy = 0, zs = 1) {
   if (!c || alpha <= 0) return;
   const W = cv.width, H = cv.height;
-  g.save(); g.globalAlpha = clamp(alpha, 0, 1); if (dx) { g.translate(dx, 0); g.beginPath(); g.rect(0, 0, W, H); g.clip(); }
-  const sc = c.sc || 1, ox = c.ox || 0, oy = c.oy || 0;
+  g.save(); g.globalAlpha = clamp(alpha, 0, 1); if (dx || dy) { g.translate(dx, dy); g.beginPath(); g.rect(0, 0, W, H); g.clip(); }
+  const sc = (c.sc || 1) * zs, ox = c.ox || 0, oy = c.oy || 0;
   if (c.type === 'video') { if (c.el.readyState >= 2) c._r = drawFit(g, c.el, c.el.videoWidth, c.el.videoHeight, W, H, c.fit, sc, ox, oy); }
   else { const k = clamp((p - c.start) / Math.max(c.dur, 0.01), 0, 1); c._r = drawFit(g, c.img, c.img.naturalWidth, c.img.naturalHeight, W, H, c.fit, sc * (c.zoom ? 1 + 0.08 * k : 1), ox, oy); }
   g.restore();
@@ -537,6 +562,19 @@ function draw(i, p) {
   if (!t) paint(c, p, 1, 0);
   else if (t.type === 'fade') { paint(t.A, t.pa, 1, 0); paint(t.B, t.pb, t.k, 0); }
   else if (t.type === 'slide') { const e = t.k * t.k * (3 - 2 * t.k); paint(t.A, t.pa, 1, -e * W); paint(t.B, t.pb, 1, (1 - e) * W); }
+  else if (t.type === 'up') { const e = t.k * t.k * (3 - 2 * t.k); paint(t.A, t.pa, 1, 0, -e * H); paint(t.B, t.pb, 1, 0, (1 - e) * H); }
+  else if (t.type === 'zoom') {
+    // o clip A aproxima-se depressa e o B chega a afastar-se, com um instante de cruzamento ao meio
+    if (t.k < 0.5) { const e = (t.k / 0.5) ** 2; paint(t.A, t.pa, 1, 0, 0, 1 + e * 0.9); }
+    else { const e = 1 - ((1 - t.k) / 0.5) ** 2; paint(t.B, t.pb, 1, 0, 0, 1 + (1 - e) * 0.9); }
+    const m = 1 - Math.abs(t.k - 0.5) * 4; if (m > 0) { g.fillStyle = `rgba(255,255,255,${(m * 0.35).toFixed(3)})`; g.fillRect(0, 0, W, H); }
+  }
+  else if (t.type === 'wipe') {
+    const e = t.k * t.k * (3 - 2 * t.k), x = e * W * 1.15 - W * 0.075;
+    paint(t.A, t.pa, 1, 0);
+    g.save(); g.beginPath(); g.moveTo(0, 0); g.lineTo(x + W * 0.075, 0); g.lineTo(x - W * 0.075, H); g.lineTo(0, H); g.closePath(); g.clip(); paint(t.B, t.pb, 1, 0); g.restore();
+  }
+  else if (t.type === 'flash') { paint(t.k < 0.5 ? t.A : t.B, t.k < 0.5 ? t.pa : t.pb, 1, 0); g.fillStyle = 'rgba(255,255,255,' + Math.max(0, 1 - Math.abs(t.k - 0.5) * 2.6).toFixed(3) + ')'; g.fillRect(0, 0, W, H); }
   else { paint(t.k < 0.5 ? t.A : t.B, t.k < 0.5 ? t.pa : t.pb, 1, 0); g.fillStyle = 'rgba(0,0,0,' + (1 - Math.abs(t.k - 0.5) * 2).toFixed(3) + ')'; g.fillRect(0, 0, W, H); }
   drawTexts(p); drawLogo();
   const ec = editClip();
@@ -554,24 +592,62 @@ function wrapLines(ctx, txt, maxW) {
   return out;
 }
 function rr(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+/* efeitos de texto: entrada, saída e animação enquanto está no ecrã (desenhados no vídeo, por isso ficam na exportação) */
+const easeOut = x => 1 - (1 - x) ** 3;
+const easeBack = x => { const c = 1.9; return 1 + (c + 1) * (x - 1) ** 3 + c * (x - 1) ** 2; };
+function txtTiming(t) {
+  const d = Math.max(0.1, t.to - t.from), ent = t.ent || 'suave', n = String(t.txt || '').replace(/\s+/g, ' ').trim().length, nw = String(t.txt || '').split(/\s+/).filter(Boolean).length;
+  const dIn = ent === 'nenhuma' ? 0.001 : ent === 'escrever' ? Math.min(d * 0.6, Math.max(0.4, n * 0.05)) : ent === 'palavras' ? Math.min(d * 0.6, Math.max(0.4, nw * 0.22)) : Math.min(d / 2, ent === 'pop' ? 0.45 : 0.5);
+  const dOut = (t.sai || 'suave') === 'nenhuma' ? 0.001 : Math.min(d / 3, 0.35);
+  return { dIn, dOut };
+}
 function drawTexts(p) {
   const W = cv.width, H = cv.height, base = Math.min(W, H);
   for (const t of S.texts) {
     if (!String(t.txt || '').trim() || p < t.from || p > t.to) continue;
-    const a = clamp(Math.min((p - t.from) / 0.25, (t.to - p) / 0.25), 0, 1);
+    const ent = t.ent || 'suave', sai = t.sai || 'suave', anim = t.anim || 'nenhuma';
+    const { dIn, dOut } = txtTiming(t), ki = clamp((p - t.from) / dIn, 0, 1), ko = clamp((t.to - p) / dOut, 0, 1);
     const px = Math.max(8, Math.round(t.size * base)), cor = COR[t.cor] || '#FFFFFF';
-    g.save(); g.globalAlpha = a;
+    let alpha = 1, dx = 0, dy = 0, s = 1, reveal = 1;
+    // entrada
+    if (ent === 'suave') alpha *= easeOut(ki);
+    else if (ent === 'subir') { alpha *= easeOut(ki); dy += (1 - easeOut(ki)) * px * 0.9; }
+    else if (ent === 'pop') { alpha *= clamp(ki * 3, 0, 1); s *= 0.4 + 0.6 * easeBack(ki); }
+    else if (ent === 'deslizar') { alpha *= clamp(ki * 2, 0, 1); dx -= (1 - easeOut(ki)) * W * 0.6; }
+    else if (ent === 'revelar') reveal = easeOut(ki);
+    // saída
+    if (sai === 'suave') alpha *= ko;
+    else if (sai === 'descer') { alpha *= ko; dy += (1 - ko) * px * 0.8; }
+    else if (sai === 'encolher') { alpha *= clamp(ko * 2, 0, 1); s *= 0.5 + 0.5 * easeOut(ko); }
+    // animação contínua
+    const tt = p - t.from;
+    if (anim === 'pulsar') s *= 1 + 0.045 * Math.sin(tt * Math.PI * 2 * 1.1);
+    else if (anim === 'flutuar') dy += Math.sin(tt * Math.PI * 2 * 0.6) * px * 0.12;
+    if (alpha <= 0.001 || s <= 0.01) continue;
+    g.save(); g.globalAlpha = clamp(alpha, 0, 1);
     g.font = `${t.fonte === 'classica' ? 600 : 700} ${px}px ${FONTE[t.fonte] || FONTE.moderna}`;
-    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.textAlign = 'left'; g.textBaseline = 'middle';
     const lines = wrapLines(g, t.txt, W * 0.84), lh = px * 1.18, bh = lines.length * lh;
-    const y0 = clamp(t.y * H - bh / 2, H * 0.03, Math.max(H * 0.03, H * 0.97 - bh));
+    const y0 = clamp(t.y * H - bh / 2, H * 0.03, Math.max(H * 0.03, H * 0.97 - bh)), cy = y0 + bh / 2;
+    const lw = lines.map(l => g.measureText(l).width), mw = Math.max(...lw), px2 = px * 0.45, py2 = px * 0.25;
+    g.translate(W / 2 + dx, cy + dy); g.scale(s, s); g.translate(-W / 2, -cy);
+    if (reveal < 1) { const hw = (mw / 2 + px2 + 2) * reveal; g.beginPath(); g.rect(W / 2 - hw, y0 - py2 - px, hw * 2, bh + py2 * 2 + px * 2); g.clip(); }
     if (t.estilo === 'caixa') {
-      const mw = Math.max(...lines.map(l => g.measureText(l).width)), px2 = px * 0.45, py2 = px * 0.25;
       g.fillStyle = cor === '#FFFFFF' ? 'rgba(0,0,0,.6)' : cor === '#1D1D1F' ? 'rgba(255,255,255,.9)' : 'rgba(29,29,31,.85)';
       rr(g, W / 2 - mw / 2 - px2, y0 - py2, mw + px2 * 2, bh + py2 * 2, px * 0.3); g.fill();
     } else if (t.estilo === 'sombra') { g.shadowColor = 'rgba(0,0,0,.65)'; g.shadowBlur = px * 0.3; g.shadowOffsetY = px * 0.06; }
     g.fillStyle = cor;
-    lines.forEach((l, k) => g.fillText(l, W / 2, y0 + lh * (k + 0.5)));
+    if (ent === 'escrever' || ent === 'palavras') {
+      // letra a letra ou palavra a palavra (as já escritas ficam no sítio final: o texto não "salta")
+      const tokens = []; lines.forEach((l, k) => { const parts = ent === 'escrever' ? [...l] : l.split(/(\s+)/); let x = W / 2 - lw[k] / 2; for (const w of parts) { const ww = g.measureText(w).width; if (w.trim()) tokens.push({ w, x, y: y0 + lh * (k + 0.5) }); x += ww; } });
+      const nT = tokens.length, el = p - t.from;
+      tokens.forEach((o, j) => {
+        if (ent === 'escrever') { if (j < Math.floor(ki * nT + 1e-6) || ki >= 1) g.fillText(o.w, o.x, o.y); return; }
+        const st = nT > 1 ? (j / nT) * dIn : 0, k2 = clamp((el - st) / 0.25, 0, 1); if (k2 <= 0) return;
+        g.save(); g.globalAlpha *= k2; g.fillText(o.w, o.x, o.y + (1 - easeOut(k2)) * px * 0.35); g.restore();
+      });
+      if (ent === 'escrever' && ki < 1 && tokens.length) { const o = tokens[Math.min(nT - 1, Math.floor(ki * nT))]; if (Math.floor(el * 3) % 2 === 0 && o) g.fillRect(o.x + g.measureText(o.w).width + 2, o.y - px * 0.45, Math.max(2, px * 0.07), px * 0.9); }
+    } else lines.forEach((l, k) => g.fillText(l, W / 2 - lw[k] / 2, y0 + lh * (k + 0.5)));
     g.restore();
   }
 }
@@ -718,6 +794,11 @@ async function exportar() {
   $('#outInfo').innerHTML = `${esc(S.fmt)} · ${dims(q).join('×')} · ${fTs(tot)} · ${(blob.size / 1048576).toFixed(1)} MB${fraco ? '<br><b style="color:var(--bad)">Este navegador não grava em H.264 e o Instagram pode não aceitar o vídeo. Atualize o Chrome ou use o Safari no iPhone.</b>' : ''}`;
   $('#shareBtn').classList.toggle('hide', !(navigator.canShare && navigator.canShare({ files: [outFile] })));
   $('#ovRun').classList.add('hide'); $('#ovDone').classList.remove('hide');
+  if (DRV.ligado) {
+    try { await DB.put('saidas', nome, { blob, nome, pid: S.pid, pnome: S.nome, quando: Date.now() }); $('#outInfo').insertAdjacentHTML('beforeend', '<br>Vai também para o Google Drive, na pasta «Vídeos Coronel / ' + esc(S.nome) + '».'); }
+    catch (_) { $('#outInfo').insertAdjacentHTML('beforeend', '<br><b style="color:var(--bad)">Sem espaço para guardar a cópia para o Drive: use «Descarregar».</b>'); }
+    driveSync(false);
+  }
 }
 $('#expBtn').onclick = exportar;
 $('#shareBtn').onclick = async () => { try { await navigator.share({ files: [outFile], title: 'Vídeo Coronel Café' }); } catch (e) { if (e.name !== 'AbortError') toast('Não foi possível partilhar: use «Descarregar»'); } };
@@ -1035,10 +1116,10 @@ document.addEventListener('keydown', e => {
 
 /* ---------- textos ---------- */
 const TP = {
-  titulo: { txt: 'Título', size: 0.1, y: 0.2, cor: 'branco', estilo: 'sombra', fonte: 'classica' },
-  legenda: { txt: 'Escreva aqui', size: 0.055, y: 0.8, cor: 'branco', estilo: 'caixa', fonte: 'moderna' },
-  preco: { txt: 'Só 4,30 €', size: 0.12, y: 0.5, cor: 'dourado', estilo: 'sombra', fonte: 'moderna' },
-  contacto: { txt: '919 982 150 · coronelcafe.com', size: 0.045, y: 0.92, cor: 'branco', estilo: 'caixa', fonte: 'moderna' },
+  titulo: { txt: 'Título', size: 0.1, y: 0.2, cor: 'branco', estilo: 'sombra', fonte: 'classica', ent: 'subir', sai: 'suave', anim: 'nenhuma' },
+  legenda: { txt: 'Escreva aqui', size: 0.055, y: 0.8, cor: 'branco', estilo: 'caixa', fonte: 'moderna', ent: 'palavras', sai: 'suave', anim: 'nenhuma' },
+  preco: { txt: 'Só 4,30 €', size: 0.12, y: 0.5, cor: 'dourado', estilo: 'sombra', fonte: 'moderna', ent: 'pop', sai: 'encolher', anim: 'pulsar' },
+  contacto: { txt: '919 982 150 · coronelcafe.com', size: 0.045, y: 0.92, cor: 'branco', estilo: 'caixa', fonte: 'moderna', ent: 'revelar', sai: 'suave', anim: 'nenhuma' },
 };
 document.querySelectorAll('[data-tp]').forEach(b => b.onclick = () => {
   const tot = total(); if (!S.clips.length) { toast('Junte primeiro um vídeo ou uma imagem'); return; }
@@ -1074,9 +1155,9 @@ function panel() {
       const t0 = juncs.length && juncs.every(v => v === juncs[0]) ? juncs[0] : null;
       const all = (k2, val, ops) => `<div class="seg" data-all="${k2}">${ops.map(([v, l]) => `<button data-v="${v}" class="${val === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
       h += `<div class="fld" style="margin-top:16px"><label>Apresentação: tempo de cada uma das ${imgs.length} imagens</label>${all('dur', d0, [[0.3, '0,3 s'], [0.5, '0,5 s'], [1, '1 s'], [2, '2 s'], [3, '3 s']])}</div>
-        <div class="fld"><label>Passagem entre todas as imagens</label>${all('tr', t0, [['none', 'Corte'], ['fade', 'Dissolver'], ['slide', 'Deslizar']])}</div>`;
+        <div class="fld"><label>Passagem entre todas as imagens</label>${all('tr', t0, [['none', 'Corte'], ['fade', 'Dissolver'], ['black', 'Preto'], ['flash', 'Flash'], ['slide', 'Deslizar'], ['up', 'Empurrar'], ['zoom', 'Zoom'], ['wipe', 'Cortina']])}</div>`;
     }
-    if (i < S.clips.length - 1) h += `<div class="fld"><label>Passagem para o clip seguinte</label>${segH('tr', c.tr || 'none', [['none', 'Corte'], ['fade', 'Dissolver'], ['black', 'Preto'], ['slide', 'Deslizar']], 'trSeg')}</div>`;
+    if (i < S.clips.length - 1) h += `<div class="fld"><label>Passagem para o clip seguinte</label>${segH('tr', c.tr || 'none', [['none', 'Corte'], ['fade', 'Dissolver'], ['black', 'Preto'], ['flash', 'Flash'], ['slide', 'Deslizar'], ['up', 'Empurrar'], ['zoom', 'Zoom'], ['wipe', 'Cortina']], 'trSeg')}</div>`;
   } else if (k === 'text') {
     const t = o;
     h = `<div class="ptitle"><b>Texto</b><span class="tm">${fT(t.from)}–${fT(t.to)}</span></div>
@@ -1086,6 +1167,9 @@ function panel() {
       <div class="fld"><label>Cor</label>${segH('cor', t.cor, [['branco', 'Branco'], ['preto', 'Preto'], ['dourado', 'Dourado']])}</div>
       <div class="fld"><label>Estilo</label>${segH('estilo', t.estilo, [['sombra', 'Sombra'], ['caixa', 'Caixa'], ['simples', 'Simples']])}</div>
       <div class="fld"><label>Letra</label>${segH('fonte', t.fonte, [['moderna', 'Moderna'], ['classica', 'Clássica']])}</div>
+      <div class="fld"><label>Entrada</label>${segH('ent', t.ent || 'suave', [['suave', 'Suave'], ['subir', 'Subir'], ['pop', 'Pop'], ['deslizar', 'Deslizar'], ['escrever', 'Escrever'], ['palavras', 'Palavra a palavra'], ['revelar', 'Revelar'], ['nenhuma', 'Nenhuma']])}</div>
+      <div class="fld"><label>Saída</label>${segH('sai', t.sai || 'suave', [['suave', 'Suave'], ['descer', 'Descer'], ['encolher', 'Encolher'], ['nenhuma', 'Nenhuma']])}</div>
+      <div class="fld"><label>Enquanto está no ecrã</label>${segH('anim', t.anim || 'nenhuma', [['nenhuma', 'Parado'], ['pulsar', 'Pulsar'], ['flutuar', 'Flutuar']])}</div>
       <p class="note">Na linha de tempo: puxe as pontas douradas para mudar quando aparece e desaparece, ou arraste o bloco para o mudar de sítio.</p>`;
   } else {
     const m = o;
@@ -1105,6 +1189,11 @@ function panel() {
   p.querySelectorAll('.seg[data-k]').forEach(sg => sg.querySelectorAll('button').forEach(b => b.onclick = () => {
     const kk = sg.dataset.k; o[kk] = b.dataset.v; sg.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); changed();
     if (kk === 'tr') { tlBuild(); if (o.tr !== 'none') { layout(); const e = o.start + len(o); setCanvas(); start(Math.max(0, e - 1), Math.min(total(), e + 1)); } else showFrame(S.pos); }
+    else if (k === 'text' && (kk === 'ent' || kk === 'sai' || kk === 'anim')) {
+      // pré-visualizar o efeito: toca a entrada (ou a saída) do texto
+      setCanvas(); const L = o.to - o.from;
+      if (kk === 'sai') start(Math.max(o.from, o.to - 1.2), Math.min(total(), o.to + 0.3)); else start(o.from, Math.min(total(), o.from + Math.min(L, kk === 'anim' ? 2.5 : txtTiming(o).dIn + 0.8)));
+    }
     else if (k === 'text') showText(o); else { relayout(); showFrame(S.pos); }
   }));
   p.querySelectorAll('[data-k]:not(.seg)').forEach(inp => {
@@ -1151,20 +1240,197 @@ function render() {
   const tot = total();
   if (S.ppsAuto && tot > 0) { const mn = Math.min(...S.clips.map(len)); S.pps = clamp(Math.max(tlw.clientWidth * 0.8 / tot, 56 / mn), 6, 160); } // cada clip com pelo menos ~56 px para se conseguir tocar
   tlBuild(); panel(); logoUI(); uiTime(); saveStatus(); changed(); uiUndo();
+  const pn = $('#pNome'); if (pn && document.activeElement !== pn && pn.value !== S.nome) pn.value = S.nome;
 }
 window.addEventListener('beforeunload', e => { if (saveT) saveNow(); if (S.clips.length && !saveOk) { e.preventDefault(); e.returnValue = ''; } });
+/* ================= Google Drive (pelo servidor do CRM) =================
+   O telemóvel nunca vê a chave da Google: pede à função «drive» do Supabase uma pasta e um endereço de envio,
+   e manda o ficheiro diretamente para a Google (ou, se o navegador não deixar, aos bocados pela função). */
+const CFG = window.CRM_CONFIG || {};
+let SBc = null;
+try { if (window.supabase && CFG.url && CFG.anonKey) SBc = window.supabase.createClient(CFG.url, CFG.anonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } }); } catch (_) { SBc = null; }
+const DRV = { ok: false, sessao: false, configurado: false, ligado: false, email: null, busy: false, msg: '', prog: '', link: '', pend: 0, ultimo: null, erro: '', claude: null };
+const PREF = { auto: true, wifi: false };
+async function tokSB() { try { return SBc ? (await SBc.auth.getSession()).data.session?.access_token || '' : ''; } catch (_) { return ''; } }
+async function fnDrive(body) {
+  const r = await fetch(CFG.url + '/functions/v1/drive', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await tokSB(), apikey: CFG.anonKey }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) { const e = new Error(j.error || 'erro ' + r.status); e.code = j.code; throw e; }
+  return j;
+}
+async function drvContar() { try { DRV.pend = (await DB.keys('saidas')).length; } catch (_) { DRV.pend = 0; } }
+async function drvEstado() {
+  DRV.sessao = !!(await tokSB());
+  if (!SBc || !DRV.sessao) { DRV.ok = true; drvRender(); return; }
+  try { const j = await fnDrive({ acao: 'estado' }); Object.assign(DRV, { configurado: !!j.configurado, ligado: !!j.ligado, email: j.email || null, erro: '' }); }
+  catch (e) { DRV.erro = navigator.onLine === false ? 'sem rede' : e.message; }
+  DRV.ok = true; await drvContar(); drvRender();
+  if (DRV.ligado) { if (booted && !restoring) await drvClaudeMaisNovo(); driveSync(false); }
+}
+const naRedeMovel = () => navigator.connection?.type === 'cellular';
+function drvRender() {
+  const p = $('#drvPanel'); if (!p) return; let h;
+  if (!DRV.ok) h = '<p class="note" style="margin:0">A verificar a ligação…</p>';
+  else if (!SBc || !DRV.sessao) h = '<p class="note" style="margin:0">Para guardar os vídeos no Google Drive, entre primeiro no <a href="./">CRM</a> neste telemóvel e volte a abrir o editor.</p>';
+  else if (DRV.erro && !DRV.configurado && !DRV.ligado) h = `<p class="note" style="margin:0">Não foi possível ver a ligação ao Google Drive (${esc(DRV.erro)}).</p><div class="row" style="margin-top:10px"><button class="btn sm" data-d="estado">Tentar outra vez</button></div>`;
+  else if (!DRV.configurado) h = '<p class="note" style="margin:0">A ligação ao Google Drive ainda não está configurada no servidor do CRM (falta a chave da Google).</p>';
+  else if (!DRV.ligado) h = `${DRV.erro ? `<p class="note" style="margin:0 0 8px"><b style="color:var(--bad)">${esc(DRV.erro)}</b></p>` : ''}<p class="note" style="margin:0 0 10px">Ligue uma vez a conta Google da empresa: os vídeos exportados, os clips originais e o projeto passam a ir sozinhos para a pasta «Vídeos Coronel» do Drive, para toda a equipa.</p><button class="btn gold" data-d="ligar">Ligar ao Google Drive</button>`;
+  else {
+    const est = DRV.busy ? esc(DRV.prog || 'A enviar…') : DRV.erro ? '<b style="color:var(--bad)">' + esc(DRV.erro) + '</b>' : esc(DRV.msg || (DRV.ultimo ? 'Tudo enviado às ' + DRV.ultimo.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' }) + '.' : ''));
+    h = `<p class="note" style="margin:0">Ligado a <b>${esc(DRV.email || 'Google Drive')}</b>. Pasta deste projeto: «Vídeos Coronel / ${esc(S.nome)}».</p>
+      ${DRV.claude ? '<p class="note"><b>Há uma versão deste projeto alterada pelo Claude.</b> <button class="btn sm gold" data-d="claude">Ver</button></p>' : ''}
+      <p class="note" id="drvEst">${est}${DRV.pend && !DRV.busy ? ` ${DRV.pend} vídeo${DRV.pend === 1 ? '' : 's'} por enviar.` : ''}</p>
+      <label class="chk"><input type="checkbox" data-p="auto" ${PREF.auto ? 'checked' : ''}> Enviar automaticamente depois de exportar</label>
+      <label class="chk"><input type="checkbox" data-p="wifi" ${PREF.wifi ? 'checked' : ''}> Só enviar com Wi-Fi (Android)</label>
+      <div class="row" style="margin-top:8px"><button class="btn sm gold" data-d="sync" ${DRV.busy ? 'disabled' : ''}>Enviar agora</button>${DRV.link ? `<a class="btn sm" href="${esc(DRV.link)}" target="_blank" rel="noopener">Abrir pasta</a>` : ''}<button class="btn sm bad" data-d="desligar">Desligar</button></div>`;
+  }
+  p.innerHTML = h;
+  p.querySelectorAll('[data-d]').forEach(b => b.onclick = () => drvAcao(b.dataset.d, b));
+  p.querySelectorAll('[data-p]').forEach(i => i.onchange = () => { PREF[i.dataset.p] = i.checked; DB.put('drive', 'pref', { ...PREF }).catch(() => { }); });
+}
+async function drvAcao(a, b) {
+  if (a === 'estado') { DRV.ok = false; drvRender(); return drvEstado(); }
+  if (a === 'sync') return driveSync(true);
+  if (a === 'claude') return mostrarClaude();
+  if (a === 'ligar') {
+    b.disabled = true; b.textContent = 'A abrir a Google…';
+    try { if (saveT) await saveNow(); const j = await fnDrive({ acao: 'ligar' }); location.href = j.url; }
+    catch (e) { b.disabled = false; b.textContent = 'Ligar ao Google Drive'; toast(e.message); }
+  }
+  if (a === 'desligar') {
+    if (!confirm('Desligar o Google Drive? Deixa de enviar vídeos para o Drive em todos os telemóveis da equipa. O que já está no Drive fica lá.')) return;
+    try { await fnDrive({ acao: 'desligar' }); DRV.ligado = false; DRV.email = null; drvRender(); toast('Google Drive desligado'); } catch (e) { toast(e.message); }
+  }
+}
+/* envio de um ficheiro: diretamente para a Google; se o navegador não deixar, aos bocados pelo servidor */
+function putDireto(url, blob, onp) {
+  return new Promise((ok, ko) => {
+    const x = new XMLHttpRequest(); x.open('PUT', url);
+    x.upload.onprogress = e => { if (e.lengthComputable && onp) onp(e.loaded / e.total); };
+    x.onload = () => { if (x.status === 200 || x.status === 201) { let id = null; try { id = JSON.parse(x.responseText).id; } catch (_) { } ok(id); } else ko(Object.assign(new Error('Google ' + x.status), { http: x.status })); };
+    x.onerror = () => ko(Object.assign(new Error('rede'), { rede: true }));
+    x.send(blob);
+  });
+}
+async function putServidor(url, blob, onp) {
+  const CH = 4 * 1024 * 1024, tot = blob.size;
+  for (let ini = 0; ini < tot; ini += CH) {
+    const r = await fetch(`${CFG.url}/functions/v1/drive?acao=parte&url=${encodeURIComponent(url)}&ini=${ini}&tot=${tot}`, { method: 'POST', headers: { Authorization: 'Bearer ' + await tokSB(), apikey: CFG.anonKey, 'Content-Type': 'application/octet-stream' }, body: blob.slice(ini, ini + CH) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.error) throw new Error(j.error || 'erro ' + r.status);
+    if (onp) onp(Math.min(1, (ini + CH) / tot));
+    if (j.feito) return j.id;
+  }
+  throw new Error('envio incompleto');
+}
+async function enviar(blob, nome, pasta, props, fileId, onp) {
+  const pedir = () => fnDrive({ acao: 'envio', pasta, nome, mime: blob.type || 'application/octet-stream', tamanho: blob.size, fileId, props });
+  let j;
+  try { j = await pedir(); } catch (e) { if (e.code === 'nao_existe' && fileId) { fileId = null; j = await pedir(); } else throw e; }
+  try { return await putDireto(j.url, blob, onp); } catch (e) { if (!e.rede) throw e; }
+  j = await pedir(); // sessão nova, agora pelo servidor
+  return await putServidor(j.url, blob, onp);
+}
+let syncDeNovo = false;
+async function driveSync(manual) {
+  if (!DRV.ligado) return;
+  if (DRV.busy) { syncDeNovo = true; return; }
+  await drvContar();
+  if (!manual && (!PREF.auto || (PREF.wifi && naRedeMovel()))) { DRV.msg = DRV.pend ? (PREF.auto ? 'À espera de Wi-Fi.' : 'Toque em «Enviar agora».') : ''; drvRender(); return; }
+  DRV.busy = true; DRV.erro = ''; DRV.msg = ''; DRV.prog = 'A preparar…'; drvRender();
+  const passo = t => { DRV.prog = t; const e = $('#drvEst'); if (e) e.textContent = t; };
+  try {
+    if (saveT) await saveNow();
+    if ((S.clips.length || S.music.length) && booted && !(await drvClaudeMaisNovo())) {
+      const { pasta, link } = await fnDrive({ acao: 'pasta', pid: S.pid, nome: S.nome }); DRV.link = link || DRV.link;
+      let up = null; try { up = await DB.get('drive', 'up'); } catch (_) { }
+      if (!up || up.pid !== S.pid) up = { pid: S.pid, f: {}, proj: null };
+      const fids = [...new Set([...S.clips, ...S.music].map(o => o.fid))].filter(f => f && !up.f[f]);
+      let n = 0;
+      for (const fid of fids) {
+        n++; const r = await DB.get('files', fid); if (!r || !r.blob) continue;
+        const nomeF = String(r.name || fid);
+        const id = await enviar(r.blob, nomeF, pasta, { pid: S.pid, fid }, null, k => passo(`A enviar clip ${n} de ${fids.length}: ${Math.round(k * 100)}%`));
+        up.f[fid] = { id, nome: nomeF }; await DB.put('drive', 'up', up);
+      }
+      passo('A guardar o projeto…');
+      const pj = { ...snapshot(), versao: S.versao, ficheiros_drive: up.f, guardado: new Date().toISOString(), nota: 'Projeto do editor de vídeo do Coronel CRM. Os clips originais estão nesta pasta (ficheiros_drive: fid → ficheiro).' };
+      up.proj = await enviar(new Blob([JSON.stringify(pj, null, 1)], { type: 'application/json' }), 'projeto.json', pasta, { pid: S.pid, tipo: 'projeto' }, up.proj || null);
+      await DB.put('drive', 'up', up);
+      await drvTabela(true);
+    }
+    const ks = await DB.keys('saidas'); let i = 0;
+    for (const k of ks) {
+      i++; const o = await DB.get('saidas', k); if (!o) continue;
+      const { pasta, link } = await fnDrive({ acao: 'pasta', pid: o.pid, nome: o.pid === S.pid ? S.nome : o.pnome });
+      if (o.pid === S.pid) DRV.link = link || DRV.link;
+      await enviar(o.blob, o.nome, pasta, { pid: o.pid, tipo: 'final' }, null, kk => passo(`A enviar o vídeo ${i} de ${ks.length}: ${Math.round(kk * 100)}%`));
+      await DB.del('saidas', k);
+    }
+    DRV.ultimo = new Date(); DRV.msg = '';
+  } catch (e) {
+    if (e.code === 'drive_desligado') { DRV.ligado = false; DRV.email = null; }
+    DRV.erro = navigator.onLine === false ? 'Sem rede: envia quando a ligação voltar.' : 'Não foi possível enviar: ' + e.message;
+  } finally {
+    DRV.busy = false; DRV.prog = ''; await drvContar(); drvRender();
+    if (syncDeNovo) { syncDeNovo = false; setTimeout(() => driveSync(manual), 500); }
+  }
+}
+window.addEventListener('online', () => { if (DRV.ligado && DRV.pend) driveSync(false); });
+
+/* projeto na base de dados do CRM (tabela video_projetos): o Claude lê-o e pode gravar uma versão alterada */
+let tabT = 0, tabUlt = 0;
+async function drvClaudeMaisNovo() {
+  if (!SBc || !DRV.sessao) return false;
+  try {
+    const { data } = await SBc.from('video_projetos').select('versao,alterado_por,atualizado,dados').eq('pid', S.pid).maybeSingle();
+    if (data && data.alterado_por === 'claude' && data.versao > S.versao) { const novo = !DRV.claude || DRV.claude.versao !== data.versao; DRV.claude = data; if (novo) mostrarClaude(); drvRender(); return true; }
+  } catch (_) { }
+  return false;
+}
+function drvVerClaude() { if (DRV.ligado) drvClaudeMaisNovo(); }
+async function drvTabela(agora) {
+  if (!SBc || !DRV.sessao || !DRV.ligado || restoring || !booted || !(S.clips.length || S.music.length)) return;
+  if (!agora) { clearTimeout(tabT); tabT = setTimeout(() => drvTabela(true), Math.max(0, 15000 - (Date.now() - tabUlt))); return; }
+  clearTimeout(tabT); tabUlt = Date.now();
+  if (await drvClaudeMaisNovo()) return;
+  const v = S.versao + 1;
+  const { error } = await SBc.from('video_projetos').upsert({ pid: S.pid, nome: S.nome, dados: { ...snapshot(), versao: v }, versao: v, alterado_por: 'editor', atualizado: new Date().toISOString() });
+  if (!error) { S.versao = v; DB.put('proj', 'atual', { ...snapshot(), versao: S.versao, saved: Date.now() }).catch(() => { }); }
+}
+function mostrarClaude() {
+  const d = DRV.claude; if (!d || document.body.classList.contains('pend')) return;
+  $('#claudeTxt').textContent = 'Alterado a ' + new Date(d.atualizado).toLocaleString('pt-PT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + '. Depois de abrir, pode voltar atrás com ↶.';
+  $('#claudeBox').classList.remove('hide'); window.scrollTo(0, 0);
+}
+$('#claudeGo').onclick = () => {
+  const d = DRV.claude; $('#claudeBox').classList.add('hide'); if (!d) return;
+  const sn = d.dados || {};
+  const falta = [...(sn.clips || []), ...(sn.music || [])].filter(x => ![...ALL.values()].some(o => o.fid === x.fid)).length;
+  if (saveT) { clearTimeout(saveT); saveT = 0; } mark();
+  applySnap(sn); S.versao = d.versao; DRV.claude = null; mark(); persist(); drvRender();
+  toast(falta ? `Versão do Claude aberta. Faltam ${falta} ficheiro(s) neste telemóvel.` : 'Versão do Claude aberta. Para voltar atrás, toque em ↶.');
+};
+$('#claudeNo').onclick = () => { $('#claudeBox').classList.add('hide'); };
+$('#pNome').oninput = e => { S.nome = e.target.value.trim() || 'Projeto'; changed(); drvRender(); };
+
 $('#newBtn').onclick = () => { if ((S.clips.length || S.music.length) && !confirm('Começar um projeto novo? O projeto atual é apagado deste telemóvel.')) return; novoProjeto(); };
 
 setCanvas(); uiPlay(); render(); showFrame(0); mark();
 document.fonts?.load?.('700 40px "Hanken Grotesk"').then(() => document.fonts.load('600 40px "Cormorant Garamond"')).then(() => showFrame(S.pos)).catch(() => { });
 /* ao abrir: oferecer o projeto guardado */
 (async () => {
+  try { Object.assign(PREF, (await DB.get('drive', 'pref')) || {}); } catch (_) { }
+  const qs = new URLSearchParams(location.search), volta = qs.get('drive');
+  if (volta) { history.replaceState(null, '', location.pathname); toast(volta === 'ok' ? 'Google Drive ligado: os vídeos passam a ir para a pasta «Vídeos Coronel».' : 'Google Drive não ficou ligado: ' + (qs.get('m') || 'erro')); }
   let pj = null; try { pj = await DB.get('proj', 'atual'); } catch (_) { saveOk = false; saveStatus(); }
-  if (!pj || !((pj.clips || []).length || (pj.music || []).length)) { booted = true; return; }
+  if (!pj || !((pj.clips || []).length || (pj.music || []).length)) { booted = true; persist(); drvEstado(); return; }
+  if (volta) { booted = true; drvEstado(); await restore(pj); return; } // regresso da Google: continua o projeto sem perguntar
   const n = (pj.clips || []).length, d = new Date(pj.saved || Date.now());
   document.body.classList.add('pend'); $('#resume').classList.remove('hide'); window.scrollTo(0, 0);
   $('#resumeTxt').textContent = `${n} clip${n === 1 ? '' : 's'} · guardado a ${d.toLocaleDateString('pt-PT')} às ${d.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' })}`;
   const fim = () => { booted = true; document.body.classList.remove('pend'); $('#resume').classList.add('hide'); };
+  drvEstado();
   $('#resumeGo').onclick = async () => { const b = $('#resumeGo'); b.disabled = true; b.textContent = 'A abrir…'; audio(); fim(); await restore(pj); };
   $('#resumeNew').onclick = async () => { if (!confirm('Apagar o projeto guardado e começar um novo?')) return; fim(); await novoProjeto(); };
 })();
