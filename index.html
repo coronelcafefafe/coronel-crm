@@ -135,6 +135,7 @@ button.kpi:hover{border-color:var(--ink-2)}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;border-radius:11px;padding:10px 16px;font-weight:500;border:1px solid var(--line);background:var(--surface);white-space:nowrap}
 .btn:hover{border-color:var(--ink-3)}
 .btn.pri{background:var(--ink);color:#fff;border-color:var(--ink)}
+a.btn{text-decoration:none}a.btn:not(.pri){color:inherit}
 .btn.gold{background:var(--ink);color:#fff;border-color:var(--ink)}
 .btn.sm{padding:7px 12px;font-size:13px;border-radius:9px}
 .btn.dng{color:var(--bad)}
@@ -1060,7 +1061,7 @@ function revPrecosH(){
  ${semCusto.length?bloco('Máquinas: sem preço de custo','Lance o custo na ficha do artigo no XD.','<th></th>',semCusto.map(a=>linha(a,'<td></td>'))):''}`;
 }
 /* editor de vídeo (video.html): cortar e juntar vídeos, imagens e música para o Instagram; corre todo no telemóvel */
-VIEWS.video=()=>`<div class="pg"><div class="panel"><div class="ph"><h2>Editor de vídeo</h2></div><div class="pb"><p style="margin:0 0 10px">Corte e junte vídeos, ponha fotografias e música, e exporte em MP4 para Reels, Stories ou TikTok (9:16, 4:5, 1:1 ou 16:9).</p><p class="note" style="margin:0 0 14px">Os ficheiros ficam só no telemóvel, nada é enviado. Música do Instagram: exporte sem música e escolha-a no Instagram ao publicar.</p><a class="btn pri" href="video.html">${ic('film',16)}Abrir o editor</a></div></div></div>`;
+VIEWS.video=()=>`<div class="pg"><div class="panel"><div class="ph"><h2>Editor de vídeo</h2></div><div class="pb"><p style="margin:0 0 10px">Corte e junte vídeos, ponha fotografias e música, e exporte em MP4 para Reels, Stories ou TikTok (9:16, 4:5, 1:1 ou 16:9).</p><p class="note" style="margin:0 0 14px">Os ficheiros ficam no telemóvel e, se ligar o Google Drive no editor, os vídeos e os projetos vão também para a pasta «Vídeos Coronel». Música do Instagram: exporte sem música e escolha-a no Instagram ao publicar.</p><a class="btn pri" href="video.html" style="color:#fff;-webkit-text-fill-color:#fff;text-decoration:none">${ic('film',16)}<span style="color:#fff;-webkit-text-fill-color:#fff">Abrir o editor</span></a></div></div></div>`;
 VIEWS.mais=()=>`<div class="pg"><div class="mgrid">${navList().filter(n=>n[0]!=='sep'&&n[0]!=='mais').map(n=>`<button data-act="go" data-v="${n[0]}">${ic(n[2],20)}<span>${n[1]}</span></button>`).join('')}</div>
  ${S.me?`<div class="panel" style="padding:14px 16px;display:flex;gap:12px;align-items:center"><div class="me"><img src="${esc(S.me.avatarUrl)}" alt=""></div><div><b>${esc(S.me.name||'Utilizador')}</b><div class="note">${S.canWrite?'Pode criar e editar registos':'Acesso só de leitura'}</div></div></div>`:''}
  ${S.me?`<div class="panel"><div class="ph"><h2>A minha palavra-passe</h2></div><div class="pb"><div class="fg"><div class="fld"><label for="pw1">Nova palavra-passe</label><input id="pw1" type="password" autocomplete="new-password"></div><div class="fld"><label for="pw2">Repetir</label><input id="pw2" type="password" autocomplete="new-password"></div><div class="fld" style="justify-content:flex-end"><button class="btn pri" data-act="pwSet">Guardar palavra-passe</button></div></div><p class="note">Com a palavra-passe definida, entra no CRM com o seu email e esta palavra-passe, sem precisar do link por email.</p></div></div>`:''}

@@ -120,6 +120,7 @@ select{min-height:36px;border-radius:8px;border:1px solid var(--line);background
 .resume .btn:not(.gold){background:#FFFFFF;color:#1D1D1F;border-color:#FFFFFF}
 body.pend .add,body.pend #emptySt{display:none!important}
 .hide{display:none!important}
+.stage.has #cv{touch-action:none}
 .stage.edit #cv{touch-action:none;cursor:move;outline:2px solid var(--gold);outline-offset:2px}
 .blk.v.lift{z-index:6;opacity:.85;box-shadow:0 8px 18px rgba(0,0,0,.4)}
 .drop{position:absolute;top:-4px;height:68px;width:4px;margin-left:-2px;background:var(--gold);border-radius:2px;z-index:7;pointer-events:none}
@@ -578,6 +579,8 @@ function draw(i, p) {
   else { paint(t.k < 0.5 ? t.A : t.B, t.k < 0.5 ? t.pa : t.pb, 1, 0); g.fillStyle = 'rgba(0,0,0,' + (1 - Math.abs(t.k - 0.5) * 2).toFixed(3) + ')'; g.fillRect(0, 0, W, H); }
   drawTexts(p); drawLogo();
   const ec = editClip();
+  const et = S.sel && S.sel.k === 'text' ? findSel() : null;
+  if (et && et._r && !S.playing && !S.exporting) { const m = Math.max(3, W / 160); g.save(); g.strokeStyle = '#C4A052'; g.lineWidth = Math.max(2, W / 200); g.setLineDash([W / 40, W / 60]); g.strokeRect(et._r[0] - m, et._r[1] - m, et._r[2] + m * 2, et._r[3] + m * 2); g.restore(); }
   if (ec && ec === c && !t && !S.playing && !S.exporting && ec._r) { g.save(); g.strokeStyle = '#C4A052'; g.lineWidth = Math.max(2, W / 200); g.setLineDash([W / 30, W / 50]); g.strokeRect(...ec._r); g.restore(); }
 }
 const COR = { branco: '#FFFFFF', preto: '#1D1D1F', dourado: '#C4A052' };
@@ -603,6 +606,7 @@ function txtTiming(t) {
 }
 function drawTexts(p) {
   const W = cv.width, H = cv.height, base = Math.min(W, H);
+  for (const t of S.texts) t._r = null;
   for (const t of S.texts) {
     if (!String(t.txt || '').trim() || p < t.from || p > t.to) continue;
     const ent = t.ent || 'suave', sai = t.sai || 'suave', anim = t.anim || 'nenhuma';
@@ -630,16 +634,20 @@ function drawTexts(p) {
     const lines = wrapLines(g, t.txt, W * 0.84), lh = px * 1.18, bh = lines.length * lh;
     const y0 = clamp(t.y * H - bh / 2, H * 0.03, Math.max(H * 0.03, H * 0.97 - bh)), cy = y0 + bh / 2;
     const lw = lines.map(l => g.measureText(l).width), mw = Math.max(...lw), px2 = px * 0.45, py2 = px * 0.25;
-    g.translate(W / 2 + dx, cy + dy); g.scale(s, s); g.translate(-W / 2, -cy);
-    if (reveal < 1) { const hw = (mw / 2 + px2 + 2) * reveal; g.beginPath(); g.rect(W / 2 - hw, y0 - py2 - px, hw * 2, bh + py2 * 2 + px * 2); g.clip(); }
+    // centro horizontal escolhido ao arrastar o texto no ecrã (sem sair do vídeo)
+    const half = mw / 2 + px2, cx = half * 2 < W ? clamp(W * (t.x ?? 0.5), half, W - half) : W / 2;
+    const pd = t.estilo === 'caixa' ? px2 : px * 0.12, pdy = t.estilo === 'caixa' ? py2 : px * 0.04;
+    t._r = [cx - mw / 2 - pd, y0 - pdy, mw + pd * 2, bh + pdy * 2];
+    g.translate(cx + dx, cy + dy); g.scale(s, s); g.translate(-cx, -cy);
+    if (reveal < 1) { const hw = (mw / 2 + px2 + 2) * reveal; g.beginPath(); g.rect(cx - hw, y0 - py2 - px, hw * 2, bh + py2 * 2 + px * 2); g.clip(); }
     if (t.estilo === 'caixa') {
       g.fillStyle = cor === '#FFFFFF' ? 'rgba(0,0,0,.6)' : cor === '#1D1D1F' ? 'rgba(255,255,255,.9)' : 'rgba(29,29,31,.85)';
-      rr(g, W / 2 - mw / 2 - px2, y0 - py2, mw + px2 * 2, bh + py2 * 2, px * 0.3); g.fill();
+      rr(g, cx - mw / 2 - px2, y0 - py2, mw + px2 * 2, bh + py2 * 2, px * 0.3); g.fill();
     } else if (t.estilo === 'sombra') { g.shadowColor = 'rgba(0,0,0,.65)'; g.shadowBlur = px * 0.3; g.shadowOffsetY = px * 0.06; }
     g.fillStyle = cor;
     if (ent === 'escrever' || ent === 'palavras') {
       // letra a letra ou palavra a palavra (as já escritas ficam no sítio final: o texto não "salta")
-      const tokens = []; lines.forEach((l, k) => { const parts = ent === 'escrever' ? [...l] : l.split(/(\s+)/); let x = W / 2 - lw[k] / 2; for (const w of parts) { const ww = g.measureText(w).width; if (w.trim()) tokens.push({ w, x, y: y0 + lh * (k + 0.5) }); x += ww; } });
+      const tokens = []; lines.forEach((l, k) => { const parts = ent === 'escrever' ? [...l] : l.split(/(\s+)/); let x = cx - lw[k] / 2; for (const w of parts) { const ww = g.measureText(w).width; if (w.trim()) tokens.push({ w, x, y: y0 + lh * (k + 0.5) }); x += ww; } });
       const nT = tokens.length, el = p - t.from;
       tokens.forEach((o, j) => {
         if (ent === 'escrever') { if (j < Math.floor(ki * nT + 1e-6) || ki >= 1) g.fillText(o.w, o.x, o.y); return; }
@@ -647,7 +655,7 @@ function drawTexts(p) {
         g.save(); g.globalAlpha *= k2; g.fillText(o.w, o.x, o.y + (1 - easeOut(k2)) * px * 0.35); g.restore();
       });
       if (ent === 'escrever' && ki < 1 && tokens.length) { const o = tokens[Math.min(nT - 1, Math.floor(ki * nT))]; if (Math.floor(el * 3) % 2 === 0 && o) g.fillRect(o.x + g.measureText(o.w).width + 2, o.y - px * 0.45, Math.max(2, px * 0.07), px * 0.9); }
-    } else lines.forEach((l, k) => g.fillText(l, W / 2 - lw[k] / 2, y0 + lh * (k + 0.5)));
+    } else lines.forEach((l, k) => g.fillText(l, cx - lw[k] / 2, y0 + lh * (k + 0.5)));
     g.restore();
   }
 }
@@ -825,6 +833,8 @@ function findSel() {
 function select(k, id) {
   S.sel = id == null ? null : { k, id }; tlBuild(); panel();
   const c = editClip(); if (c) ensureInside(c);
+  const t = editText();
+  if (t && (S.pos < t.from || S.pos > t.to - 0.05)) { S.pos = t.from + Math.min((t.to - t.from) / 2, txtTiming(t).dIn + 0.05); setScroll(S.pos); uiTime(); } // o texto fica visível para se poder arrastar
   showFrame(S.pos);
 }
 const editClip = () => S.sel && S.sel.k === 'clip' ? findSel() : null;
@@ -949,9 +959,9 @@ function longDrag(b, id) {
 
 /* enquadrar no ecrã de cima: arrastar mexe, dois dedos (ou a roda do rato) aumentam; duplo toque volta ao centro */
 const stageEl = $('.stage'), pts = new Map(); let G = null;
-function gStart(c) {
+function gStart(c, kind = 'c') {
   const a = [...pts.values()];
-  G = { c, r: cv.getBoundingClientRect(), sc: c.sc || 1, ox: c.ox || 0, oy: c.oy || 0, n: a.length, moved: G ? G.moved : false,
+  G = { c, kind, tx: c.x ?? 0.5, ty: c.y, size: c.size, r: cv.getBoundingClientRect(), sc: c.sc || 1, ox: c.ox || 0, oy: c.oy || 0, n: a.length, moved: G ? G.moved : false,
     mx: a.reduce((s, q) => s + q.x, 0) / a.length, my: a.reduce((s, q) => s + q.y, 0) / a.length,
     d: a.length > 1 ? Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) : 0 };
 }
@@ -960,32 +970,61 @@ function syncSc(c) {
   const sl = $('#selPanel [data-k=sc]'); if (sl) sl.value = c.sc;
   const lb = $('#selPanel [data-o=sc]'); if (lb) lb.textContent = Math.round(c.sc * 100) + '%';
 }
+/* textos no ecrã: tocar escolhe, arrastar põe onde se quer, dois dedos aumentam ou diminuem */
+const editText = () => S.sel && S.sel.k === 'text' ? findSel() : null;
+function textAt(e) {
+  const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * cv.width, y = (e.clientY - r.top) / r.height * cv.height, m = cv.width * 0.03;
+  for (let i = S.texts.length - 1; i >= 0; i--) { const t = S.texts[i], b = t._r; if (b && x >= b[0] - m && x <= b[0] + b[2] + m && y >= b[1] - m && y <= b[1] + b[3] + m) return t; }
+  return null;
+}
+const snapC = v => Math.abs(v - 0.5) < 0.015 ? 0.5 : v;
+function syncTxt(t) {
+  const P = $('#selPanel'); if (!P) return;
+  const y = P.querySelector('[data-k=y]'), z = P.querySelector('[data-k=size]'), lb = P.querySelector('[data-o=y]');
+  if (y) y.value = t.y; if (z) z.value = t.size; if (lb) lb.textContent = posTxt(t.y);
+}
+let tocouTexto = false;
 cv.addEventListener('pointerdown', e => {
-  const c = editClip(); if (!c || S.exporting) return;
+  if (S.exporting) return;
+  if (!pts.size) {
+    tocouTexto = false;
+    const t = (S.playing ? null : textAt(e)) || (editText() && textAt(e));
+    if (t) { tocouTexto = true; stop(); if (!selIs('text', t.id)) select('text', t.id); G = null; }
+    else if (!editClip()) return;
+    else G = null;
+  } else if (!G) return;
   e.preventDefault(); stop(); try { cv.setPointerCapture(e.pointerId); } catch (_) { }
-  if (!pts.size) G = null;
-  pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); ensureInside(c); gStart(c);
+  pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  const t = editText();
+  if (tocouTexto && t) gStart(t, 't'); else { const c = editClip(); if (!c) { pts.delete(e.pointerId); return; } ensureInside(c); gStart(c); }
 });
 cv.addEventListener('pointermove', e => {
   if (!G || !pts.has(e.pointerId)) return;
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
   const a = [...pts.values()], c = G.c;
-  if (a.length !== G.n) { gStart(c); return; }
+  if (a.length !== G.n) { gStart(c, G.kind); return; }
   const mx = a.reduce((s, q) => s + q.x, 0) / a.length, my = a.reduce((s, q) => s + q.y, 0) / a.length;
-  if (a.length > 1 && G.d > 0) c.sc = clamp(G.sc * Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) / G.d, 0.2, 5);
-  c.ox = snap(G.ox + (mx - G.mx) / G.r.width); c.oy = snap(G.oy + (my - G.my) / G.r.height);
+  const k = a.length > 1 && G.d > 0 ? Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) / G.d : 1;
   if (Math.abs(mx - G.mx) + Math.abs(my - G.my) > 2 || a.length > 1) G.moved = true;
+  if (G.kind === 't') {
+    c.x = clamp(snapC(G.tx + (mx - G.mx) / G.r.width), 0.03, 0.97); c.y = clamp(snapC(G.ty + (my - G.my) / G.r.height), 0.03, 0.97);
+    if (a.length > 1) c.size = clamp(G.size * k, 0.02, 0.25);
+    syncTxt(c); queueFrame(); return;
+  }
+  if (a.length > 1) c.sc = clamp(G.sc * k, 0.2, 5);
+  c.ox = snap(G.ox + (mx - G.mx) / G.r.width); c.oy = snap(G.oy + (my - G.my) / G.r.height);
   syncSc(c); queueFrame();
 });
-const gEnd = e => { if (!pts.delete(e.pointerId)) return; if (pts.size && G) { gStart(G.c); return; } if (G && G.moved) changed(); G = null; };
+const gEnd = e => { if (!pts.delete(e.pointerId)) return; if (pts.size && G) { gStart(G.c, G.kind); return; } if (G && G.moved) { changed(); if (G.kind === 't') relayout(); } G = null; };
 cv.addEventListener('pointerup', gEnd); cv.addEventListener('pointercancel', gEnd);
 cv.addEventListener('wheel', e => {
+  const t = editText(); if (t && !S.exporting) { e.preventDefault(); t.size = clamp(t.size * Math.exp(-e.deltaY * 0.0015), 0.02, 0.25); syncTxt(t); queueFrame(); changed(); return; }
   const c = editClip(); if (!c || S.exporting) return;
   e.preventDefault(); ensureInside(c); c.sc = clamp((c.sc || 1) * Math.exp(-e.deltaY * 0.0015), 0.2, 5); syncSc(c); queueFrame(); changed();
 }, { passive: false });
 function centrar(c) { c.sc = 1; c.ox = 0; c.oy = 0; syncSc(c); showFrame(S.pos); changed(); }
 cv.addEventListener('dblclick', () => { const c = editClip(); if (c) centrar(c); });
-cv.addEventListener('click', () => { if (!editClip() && S.clips.length && !S.playing && !S.exporting) select('clip', S.clips[clipAt(S.pos)].id); });
+cv.addEventListener('click', () => { if (tocouTexto) { tocouTexto = false; return; } if (!editClip() && S.clips.length && !S.playing && !S.exporting) select('clip', S.clips[clipAt(S.pos)].id); });
 function drag(el, h) {
   el.addEventListener('pointerdown', e => {
     if (e.button > 0 || S.exporting) return;
@@ -1170,7 +1209,7 @@ function panel() {
       <div class="fld"><label>Entrada</label>${segH('ent', t.ent || 'suave', [['suave', 'Suave'], ['subir', 'Subir'], ['pop', 'Pop'], ['deslizar', 'Deslizar'], ['escrever', 'Escrever'], ['palavras', 'Palavra a palavra'], ['revelar', 'Revelar'], ['nenhuma', 'Nenhuma']])}</div>
       <div class="fld"><label>Saída</label>${segH('sai', t.sai || 'suave', [['suave', 'Suave'], ['descer', 'Descer'], ['encolher', 'Encolher'], ['nenhuma', 'Nenhuma']])}</div>
       <div class="fld"><label>Enquanto está no ecrã</label>${segH('anim', t.anim || 'nenhuma', [['nenhuma', 'Parado'], ['pulsar', 'Pulsar'], ['flutuar', 'Flutuar']])}</div>
-      <p class="note">Na linha de tempo: puxe as pontas douradas para mudar quando aparece e desaparece, ou arraste o bloco para o mudar de sítio.</p>`;
+      <p class="note"><b>No ecrã de cima:</b> arraste o texto com o dedo para o pôr onde quiser; com dois dedos aumenta ou diminui. <b>Na linha de tempo:</b> puxe as pontas douradas para mudar quando aparece e desaparece.</p>`;
   } else {
     const m = o;
     h = `<div class="ptitle"><b>♫ ${esc(m.name)}</b><span class="tm">${fT(m.at)}–${fT(m.at + mLen(m))}</span></div>
@@ -1236,7 +1275,7 @@ function uiTime() {
   $('#expBtn').disabled = !S.clips.length || S.exporting;
 }
 function render() {
-  $('#emptySt').classList.toggle('hide', S.clips.length > 0);
+  $('#emptySt').classList.toggle('hide', S.clips.length > 0); $('.stage').classList.toggle('has', S.clips.length > 0);
   const tot = total();
   if (S.ppsAuto && tot > 0) { const mn = Math.min(...S.clips.map(len)); S.pps = clamp(Math.max(tlw.clientWidth * 0.8 / tot, 56 / mn), 6, 160); } // cada clip com pelo menos ~56 px para se conseguir tocar
   tlBuild(); panel(); logoUI(); uiTime(); saveStatus(); changed(); uiUndo();
