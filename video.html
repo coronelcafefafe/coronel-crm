@@ -762,7 +762,22 @@ function pickMime() {
   return '';
 }
 let rec = null, wake = null, outUrl = null, outFile = null;
-async function exportar() {
+/* duração real do ficheiro gravado (para avisar se o telemóvel gravou menos do que devia) */
+function medirDur(url) {
+  return new Promise(ok => {
+    const v = document.createElement('video'); v.preload = 'metadata'; v.muted = true;
+    const fim = d => { clearTimeout(to); v.removeAttribute('src'); v.load(); ok(d); };
+    const to = setTimeout(() => fim(NaN), 8000);
+    v.onloadedmetadata = () => {
+      if (isFinite(v.duration) && v.duration > 0) return fim(v.duration);
+      v.ontimeupdate = () => { v.ontimeupdate = null; fim(isFinite(v.duration) ? v.duration : NaN); }; v.currentTime = 1e9; // webm sem duração: salta para o fim
+    };
+    v.onerror = () => fim(NaN);
+    v.src = url;
+  });
+}
+async function exportar(modo) {
+  const compat = modo === 'compat'; // modo alternativo: grava em pedaços de 1 s (o normal grava tudo de uma vez)
   const tot = total(); if (!tot) return;
   const mime = pickMime();
   if (mime === null || !cv.captureStream) { toast('Este navegador não consegue gravar vídeo. Use o Chrome ou o Safari atualizados.'); return; }
@@ -779,7 +794,8 @@ async function exportar() {
   const stopped = new Promise(r => rec.onstop = r);
   const prog = setInterval(() => { const k = clamp(S.pos / tot, 0, 1); $('#progI').style.width = (k * 100).toFixed(1) + '%'; $('#progT').textContent = Math.round(k * 100) + '% · ' + fTs(S.pos) + ' de ' + fTs(tot); }, 200);
   S.pos = 0; await showFrame(0);
-  rec.start(1000);
+  const acIni = AC ? AC.state : 'sem-audio';
+  if (compat) rec.start(1000); else rec.start();
   let cancelado = false, acabou;
   const tocado = new Promise(r => acabou = r);
   $('#cancelBtn').onclick = () => { cancelado = true; stop(); try { rec.stop(); } catch (_) { } acabou(); };
@@ -796,19 +812,25 @@ async function exportar() {
   const blob = new Blob(chunks, { type });
   if (outUrl) URL.revokeObjectURL(outUrl);
   outUrl = URL.createObjectURL(blob);
+  const real = await medirDur(outUrl), curto = isFinite(real) && real < tot - 1.5;
   const nome = 'coronel-video-' + new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '') + '.' + ext;
   outFile = new File([blob], nome, { type });
   $('#outV').src = outUrl; $('#dlBtn').href = outUrl; $('#dlBtn').download = nome;
   $('#outInfo').innerHTML = `${esc(S.fmt)} · ${dims(q).join('×')} · ${fTs(tot)} · ${(blob.size / 1048576).toFixed(1)} MB${fraco ? '<br><b style="color:var(--bad)">Este navegador não grava em H.264 e o Instagram pode não aceitar o vídeo. Atualize o Chrome ou use o Safari no iPhone.</b>' : ''}`;
+  // diagnóstico: duração real e forma de gravação (ajuda a perceber problemas em telemóveis concretos)
+  const diag = `${esc(mt)} · ${compat ? 'pedaços' : 'inteiro'} · ${chunks.length} parte${chunks.length === 1 ? '' : 's'} · áudio ${esc(acIni)}→${esc(AC ? AC.state : '-')} · ficheiro ${isFinite(real) ? real.toFixed(1) + ' s' : '?'}`;
+  if (curto) $('#outInfo').insertAdjacentHTML('beforeend', `<br><b style="color:var(--bad)">Atenção: o vídeo devia ter ${fTs(tot)} mas o ficheiro ficou só com ${real.toFixed(1)} s.</b> Toque em «Exportar de outra forma» para gravar outra vez noutro modo.<br><button class="btn sm gold" id="compatBtn" style="margin-top:8px">Exportar de outra forma</button>`);
+  $('#outInfo').insertAdjacentHTML('beforeend', `<br><span style="font-size:11px;opacity:.7">${diag}</span>`);
+  $('#compatBtn')?.addEventListener('click', () => { $('#ov').classList.remove('on'); exportar(compat ? 'normal' : 'compat'); });
   $('#shareBtn').classList.toggle('hide', !(navigator.canShare && navigator.canShare({ files: [outFile] })));
   $('#ovRun').classList.add('hide'); $('#ovDone').classList.remove('hide');
-  if (DRV.ligado) {
+  if (DRV.ligado && !curto) { // um ficheiro cortado não vai para o Drive
     try { await DB.put('saidas', nome, { blob, nome, pid: S.pid, pnome: S.nome, quando: Date.now() }); $('#outInfo').insertAdjacentHTML('beforeend', '<br>Vai também para o Google Drive, na pasta «Vídeos Coronel / ' + esc(S.nome) + '».'); }
     catch (_) { $('#outInfo').insertAdjacentHTML('beforeend', '<br><b style="color:var(--bad)">Sem espaço para guardar a cópia para o Drive: use «Descarregar».</b>'); }
     driveSync(false);
   }
 }
-$('#expBtn').onclick = exportar;
+$('#expBtn').onclick = () => exportar('normal');
 $('#shareBtn').onclick = async () => { try { await navigator.share({ files: [outFile], title: 'Vídeo Coronel Café' }); } catch (e) { if (e.name !== 'AbortError') toast('Não foi possível partilhar: use «Descarregar»'); } };
 $('#closeBtn').onclick = () => { $('#ov').classList.remove('on'); $('#outV').pause(); };
 
